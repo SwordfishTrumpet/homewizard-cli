@@ -85,3 +85,19 @@ def test_mypy_hook_declares_every_third_party_import():
         and alias.get(name, name) not in declared
     )
     assert missing == [], f"mypy hook cannot import {missing}"
+
+
+# ── #55: the tag workflow builds and verifies, it does not publish ──
+
+
+def test_release_workflow_does_not_publish_to_pypi():
+    """#55: the PyPI step failed on every tag by the owner's decision."""
+    workflow = (ROOT / ".github/workflows/release.yml").read_text()
+    assert "gh-action-pypi-publish" not in workflow
+    assert "id-token: write" not in workflow, "the publish step's OIDC grant is unused"
+
+
+def test_release_workflow_still_builds_and_verifies_the_tag():
+    workflow = (ROOT / ".github/workflows/release.yml").read_text()
+    assert "build-and-inspect-python-package" in workflow
+    assert "CHANGELOG.md" in workflow
