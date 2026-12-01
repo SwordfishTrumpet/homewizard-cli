@@ -1444,8 +1444,9 @@ What is deliberately unfinished, so you know what you are relying on:
 - **`--watch` needs an interval.** Only `dashboard` has a default.
 - **`mqtt` is an `export` format.** Other commands refuse it and point here.
 - **The package ships no CA.** See chapter 32.
-- **The release workflow's PyPI step is a known leftover.** It fails on every tag by the owner's
-  decision not to publish to PyPI; the release is the tag and the GitHub release page.
+- **Releases are tags, not packages.** There is no PyPI, AUR or Homebrew feed published by the
+  workflow; the release is the tag, the notes and the GitHub release page. Chapter 35 covers how
+  to withdraw one.
 
 Bugs and gaps are tracked as GitHub issues, with the reproduction attached.
 
@@ -1502,7 +1503,39 @@ mock patterns follow the client a command uses: patch `resolve_client` for v1 an
 commands.
 
 Releases are tags on `main`, and their notes are generated from the commits since the previous
-tag.
+tag. A tag push runs the Release workflow, which builds the wheel and sdist, checks that
+`CHANGELOG.md` has an entry for the version, and attaches nothing to an index: this project does
+not publish to PyPI.
+
+### Withdrawing a release
+
+A release you have to take back is a tag you delete and a version you replace. The forward path
+is `tag → build → verify → release page`; the reverse is:
+
+1. **Delete the tag on origin first**, so nobody fetches a build you no longer stand behind, then
+   locally:
+
+```bash
+git push origin --delete v0.4.0
+git tag -d v0.4.0
+```
+
+2. **Keep `main` honest.** A bad release is usually a bad commit, so revert the release commit
+   (or the commits after the previous tag) rather than force-pushing the branch:
+
+```bash
+git revert --no-edit <release-commit>
+```
+
+3. **Ship a patch.** Bump to the next patch version, add a `CHANGELOG.md` entry that names what
+   was withdrawn and why, commit, and push a fresh `vX.Y.Z` tag. Never re-tag the withdrawn
+   version: the number is spent, and a consumer holding the old artifact would silently get your
+   replacement.
+
+4. **Tell the consumer what to do.** Anyone who installed the withdrawn `dist/` artifact should
+   upgrade to the patch release; anyone pinning a git revision should move to the patch tag.
+   `homewizard-cli --version` reports what is actually installed, which is the first thing to ask
+   for in a report.
 
 ## 36. License
 

@@ -30,3 +30,5 @@
 38	uv run python -m pytest tests/test_history.py::test_history_tsv_keeps_tab_delimiters -q	0	correctness
 39	uv run python -m pytest tests/test_format_comprehensive.py -q -k "offset or fall_back_hour"	0	correctness
 40	uv run python -m pytest tests/test_models.py::test_v2_measurement_timestamp_survives_conversion -q	0	correctness
+55	uv run python -m pytest tests/test_tooling.py::test_release_workflow_does_not_publish_to_pypi tests/test_tooling.py::test_release_workflow_still_builds_and_verifies_the_tag -q	0	build
+56	uv run python -m pytest tests/test_tooling.py::test_readme_documents_withdrawing_a_release tests/test_tooling.py::test_readme_no_longer_calls_the_pypi_step_a_leftover -q	0	docs

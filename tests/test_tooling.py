@@ -101,3 +101,24 @@ def test_release_workflow_still_builds_and_verifies_the_tag():
     workflow = (ROOT / ".github/workflows/release.yml").read_text()
     assert "build-and-inspect-python-package" in workflow
     assert "CHANGELOG.md" in workflow
+
+
+# ── #56: a release can be withdrawn, not just cut ─────────────────
+
+
+def test_readme_documents_withdrawing_a_release():
+    """#56: tag deletion, the patch release and the consumer instruction."""
+    readme = (ROOT / "README.md").read_text()
+    assert "withdrawing a release" in readme.lower()
+
+    heading = readme.lower().index("### withdrawing a release")
+    section = readme[heading:]
+    assert "git push origin --delete" in section, "no origin tag deletion"
+    assert "git tag -d" in section, "no local tag deletion"
+    assert "patch" in section.lower(), "no patch-release step"
+    assert "homewizard-cli --version" in section, "no instruction for a consumer"
+
+
+def test_readme_no_longer_calls_the_pypi_step_a_leftover():
+    readme = (ROOT / "README.md").read_text()
+    assert "PyPI step is a known leftover" not in readme
