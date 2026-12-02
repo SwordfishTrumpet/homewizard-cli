@@ -1,6 +1,7 @@
 """Alert action dispatcher for --alert-webhook, --alert-cmd, --alert-cooldown."""
 
 import asyncio
+import contextlib
 import logging
 import os
 import time
@@ -10,6 +11,10 @@ from .util import _dumps_json
 
 log = logging.getLogger(__name__)
 
+#: A notifier that never returns must not own the watch loop: the alert is
+#: reported as undelivered after this many seconds (issue #74).
+COMMAND_TIMEOUT_SECONDS = 5.0
+
 
 class AlertDispatcher:
     def __init__(
@@ -17,10 +22,12 @@ class AlertDispatcher:
         webhook_urls: list[str] | None = None,
         commands: list[str] | None = None,
         cooldown_seconds: float = 0.0,
+        command_timeout: float = COMMAND_TIMEOUT_SECONDS,
     ):
         self._webhook_urls = webhook_urls or []
         self._commands = commands or []
         self._cooldown = cooldown_seconds
+        self._command_timeout = command_timeout
         self._last_fired: float = 0.0
 
     @property
@@ -79,7 +86,20 @@ class AlertDispatcher:
                 stdout=asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.DEVNULL,
             )
-            returncode = await proc.wait()
+            try:
+                returncode = await asyncio.wait_for(
+                    proc.wait(), timeout=self._command_timeout
+                )
+            except TimeoutError:
+                proc.kill()
+                with contextlib.suppress(ProcessLookupError):
+                    await proc.wait()
+                log.warning(
+                    "Alert command '%s' did not finish within %.0fs and was stopped",
+                    cmd,
+                    self._command_timeout,
+                )
+                return
             if returncode != 0:
                 # A failed notifier must never be reported as a delivered alert
                 # (issue #22): the condition is still met, but say the alert
