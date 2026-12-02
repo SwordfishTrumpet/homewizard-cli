@@ -16,18 +16,20 @@ from rich.console import Console
 
 
 def _print_json(console: Console, data: Any, indent: bool = False) -> None:
-    """Print JSON without Rich line-wrapping.
+    """Write a JSON payload to the console stream untouched.
 
-    Rich's Console.print wraps lines at the console width (default 80) by
-    default; a long JSON value (e.g. the multi-entry DSMR power-failure log)
-    would get a raw newline inserted mid-string, producing INVALID JSON.
-    soft_wrap keeps every JSON line intact. ``data`` may be a dict or an
+    A payload written through ``Console.print`` is still parsed: rich reads the
+    text for markup, so a meter string such as ``[red]Hunt[/red]`` lost its tags
+    and an SSID of ``[/]`` raised ``MarkupError``, and the highlighter spent
+    seconds over a multi-megabyte export (issue #66). Machine-readable output is
+    data, so it goes to the stream directly. ``soft_wrap`` addressed only the
+    wrapping half of this (issue #6). ``data`` may be a dict or an
     already-serialized JSON string.
     """
-    if isinstance(data, str):
-        console.print(data, soft_wrap=True)
-    else:
-        console.print(_dumps_json(data, indent=indent), soft_wrap=True)
+    text = data if isinstance(data, str) else _dumps_json(data, indent=indent)
+    stream = console.file
+    stream.write(text + "\n")
+    stream.flush()
 
 
 def _dumps_json(data: Any, indent: bool = False, default: Callable | None = str) -> str:
