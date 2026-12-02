@@ -15,7 +15,7 @@ from rich.console import Console
 from ..alerting import AlertDispatcher
 from ..client_factory import API_VERSIONS, resolve_client
 from ..config import load_config, resolve_host
-from ..errors import P1Error
+from ..errors import P1Error, WriteError
 from ..expr import evaluate_until, is_valid_expression
 from ..format import Format, get_format, write_data
 from ..models import Measurement
@@ -451,19 +451,21 @@ async def _export_async(
         # the rotation is retried on the next write rather than being treated
         # as done while every later record is misfiled.
 
-    def _safe_write(buf: str) -> bool:
+    def _safe_write(buf: str) -> None:
+        """Append one record, or raise: a write that did not happen is a failure.
+
+        Returning quietly left the command reporting success with an empty file
+        (issue #82). One trailing newline per record keeps a run of records in
+        one stream readable (#64).
+        """
         if file_handle is None:
-            return True
+            return
         try:
-            file_handle.write(buf + "\n")
+            file_handle.write(buf.rstrip("\n") + "\n")
             file_handle.flush()
-            return True
         except OSError as e:
-            if e.errno == errno.ENOSPC:
-                console.print("Disk full: write skipped", style="red")
-            else:
-                console.print(f"File write error: {e}", style="red")
-            return False
+            reason = "disk full" if e.errno == errno.ENOSPC else str(e)
+            raise WriteError(f"Cannot write to {file_path}: {reason}") from e
 
     client = resolve_client(
         api_version,
