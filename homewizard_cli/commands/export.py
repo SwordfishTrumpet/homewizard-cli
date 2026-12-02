@@ -396,9 +396,17 @@ async def _export_async(
             except OSError:
                 last_rotation_key = None
         file_handle = file_stack.enter_context(file_path.open("a"))
+        try:
+            already_written = file_path.stat().st_size > 0
+        except OSError:
+            already_written = False
+        if already_written:
+            # The file already carries a header, so a restart must not add a
+            # second one (#64).
+            first_file_record = False
 
     def _check_rotation():
-        nonlocal file_handle, last_rotation_key
+        nonlocal file_handle, last_rotation_key, first_file_record
         if rotate is None or file_handle is None or file_path is None:
             return
         current_key = _period_key(datetime.now(), rotate)
@@ -448,6 +456,8 @@ async def _export_async(
                 continue
             file_handle = file_stack.enter_context(new_handle)
             last_rotation_key = current_key
+            # A fresh file needs its own header (#64).
+            first_file_record = True
             console.print(f"  Rotated to {rotated.name}", style="green")
             return
         # Both attempts failed. last_rotation_key stays on the old period, so
@@ -547,12 +557,13 @@ async def _export_async(
                 # is one of the outputs it governs: the same reading used to be
                 # stored on every poll (#61).
                 snapshot = data.model_dump()
-                unchanged = False
-                if tracker is not None:
-                    unchanged = bool(tracker._previous) and not tracker.changed(
-                        snapshot
-                    )
-                    tracker.update(snapshot)
+                # The snapshot advances only once this reading has been written;
+                # advancing it first would skip the retry of a failed write (#62).
+                unchanged = (
+                    tracker is not None
+                    and bool(tracker._previous)
+                    and not tracker.changed(snapshot)
+                )
 
                 if store and not unchanged:
                     store.append(snapshot, serial)
@@ -585,11 +596,33 @@ async def _export_async(
                                     style="yellow",
                                 )
                         else:
-                            if file_handle:
-                                _check_rotation()
-                                _safe_write(_dumps_json(merged, indent=True) + "\n")
-                            if not file:
-                                _print_json(console, merged, indent=True)
+                            try:
+                                if file_handle:
+                                    _check_rotation()
+                                    _safe_write(
+                                        _dumps_json(merged, indent=True) + "\n"
+                                    )
+                                if not file:
+                                    _print_json(console, merged, indent=True)
+                            except WriteError as agg_err:
+                                # The aggregate stream fails the same way as the
+                                # record stream: retry in watch mode, stop when
+                                # this was a single run (#82).
+                                if metrics_server:
+                                    metrics_server.errors_total += 1
+                                console.print(
+                                    f"Export write error: {agg_err} "
+                                    f"(retrying in {backoff:.0f}s)",
+                                    style="red",
+                                )
+                                if watch is None:
+                                    raise
+                                with contextlib.suppress(TimeoutError):
+                                    await asyncio.wait_for(
+                                        shutdown_event.wait(), timeout=backoff
+                                    )
+                                backoff = min(backoff * 2, max_backoff)
+                                continue
                         if watch is None:
                             break
                         with contextlib.suppress(TimeoutError):
@@ -604,6 +637,11 @@ async def _export_async(
                     with contextlib.suppress(TimeoutError):
                         await asyncio.wait_for(shutdown_event.wait(), timeout=watch)
                     continue
+
+                def _written() -> None:
+                    """Remember this reading as the one the next poll compares to."""
+                    if tracker is not None:
+                        tracker.update(snapshot)
 
                 payload_dict = data.model_dump()
 
@@ -626,6 +664,7 @@ async def _export_async(
                             )
                         console.print(t)
                     if mqtt_client is None:
+                        _written()
                         if watch is None:
                             break
                         with contextlib.suppress(TimeoutError):
@@ -635,6 +674,7 @@ async def _export_async(
                 filtered = _filter_fields(data, fields)
                 if filtered is not None and not filtered:
                     # Every requested field was excluded/unknown — nothing to emit
+                    _written()
                     if watch is None:
                         break
                     with contextlib.suppress(TimeoutError):
@@ -704,6 +744,7 @@ async def _export_async(
                     backoff = min(backoff * 2, max_backoff)
                     continue
 
+                _written()
                 if watch is None:
                     break
                 with contextlib.suppress(TimeoutError):

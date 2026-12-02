@@ -54,7 +54,7 @@ def _measurement(**kwargs: Any) -> Measurement:
 def _client(measurements: list[Measurement]) -> AsyncMock:
     iterator = iter(measurements)
 
-    async def _next(path: str, model: Any) -> Measurement:
+    async def _next(path: str, model: Any) -> Any:
         if path == "/api":
             from homewizard_cli.models.v2 import DeviceInfoV2
 
@@ -492,3 +492,112 @@ def test_82_a_failed_file_write_is_reported(tmp_path):
     with pytest.raises(WriteError):
         asyncio.run(_run())
     assert pathlib.Path(target).exists() is False or target.stat().st_size == 0
+
+
+def test_64_a_restart_does_not_add_a_second_header(tmp_path):
+    from homewizard_cli.commands.export import _export_async
+
+    target = tmp_path / "out.csv"
+
+    async def _run():
+        with patch(
+            "homewizard_cli.commands.export.resolve_client",
+            return_value=_client([_measurement()]),
+        ):
+            await _export_async(
+                format="csv",
+                watch=None,
+                file=str(target),
+                host="127.0.0.1",
+                request_timeout=1.0,
+            )
+
+    asyncio.run(_run())
+    asyncio.run(_run())
+    lines = target.read_text().strip().splitlines()
+    assert sum(1 for line in lines if line.startswith("timestamp,")) == 1
+    assert len(lines) == 3
+
+
+def test_62_a_failed_write_keeps_the_reading_for_the_retry(tmp_path):
+    from homewizard_cli.commands.export import _export_async
+
+    target = tmp_path / "out.csv"
+    attempts = {"writes": 0}
+
+    class FlakyHandle:
+        def __init__(self):
+            self.chunks: list[str] = []
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def write(self, data):
+            attempts["writes"] += 1
+            if attempts["writes"] == 1:
+                raise OSError(errno.EIO, "transient failure")
+            self.chunks.append(data)
+
+        def flush(self):
+            pass
+
+        def fileno(self):
+            return -1
+
+    real_open = pathlib.Path.open
+    handle = FlakyHandle()
+
+    def _open(self, *args, **kwargs):
+        if str(self) == str(target):
+            return handle
+        return real_open(self, *args, **kwargs)
+
+    class _FastAsyncio:
+        """The export module's asyncio, with a wait that never blocks.
+
+        Patching the real ``asyncio.wait_for`` here would reach pytest's own
+        event-loop plumbing; only the module's view is replaced.
+        """
+
+        def __getattr__(self, name):
+            return getattr(asyncio, name)
+
+        async def wait_for(self, fut, timeout=None):
+            if asyncio.iscoroutine(fut):
+                fut.close()
+            raise TimeoutError
+
+    readings = [_measurement(), _measurement()]
+
+    async def _run():
+        with patch(
+            "homewizard_cli.commands.export.resolve_client",
+            return_value=_client(readings),
+        ), patch.object(pathlib.Path, "open", _open), patch(
+            "homewizard_cli.commands.export.asyncio", _FastAsyncio()
+        ):
+            try:
+                await _export_async(
+                    format="csv",
+                    watch=0.01,
+                    file=str(target),
+                    host="127.0.0.1",
+                    request_timeout=1.0,
+                    skip_unchanged=True,
+                )
+            except (RuntimeError, TimeoutError):
+                pass
+
+    asyncio.run(_run())
+    # The failed attempt must not have been remembered as the last reading: the
+    # retry writes that same reading, so a data row reaches the file at all.
+    rows = [
+        line
+        for chunk in handle.chunks
+        for line in chunk.splitlines()
+        if line and not line.startswith("timestamp,")
+    ]
+    assert len(rows) == 1
