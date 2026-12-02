@@ -379,6 +379,9 @@ async def _export_async(
     file_path = None
     last_rotation_key = None
     file_stack = contextlib.ExitStack()
+    # The header of a fixed-schema format belongs to the first record in the
+    # stream, not to every record (#64).
+    first_file_record = True
 
     if file:
         file_path = Path(file)
@@ -677,8 +680,14 @@ async def _export_async(
 
                             buf = StringIO()
                             file_console = Console(file=buf, force_terminal=False)
-                            write_data(data, output_format, file_console)
+                            write_data(
+                                data,
+                                output_format,
+                                file_console,
+                                header=first_file_record,
+                            )
                             _safe_write(buf.getvalue())
+                            first_file_record = False
                         if not file:
                             write_data(data, output_format, console)
                 except P1Error as e:
