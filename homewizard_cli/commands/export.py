@@ -44,6 +44,19 @@ def _pid_is_alive(pid: int) -> bool:
         return False
 
 
+def _write_pid_file(path: Path) -> None:
+    """Write our pid without following a symlink planted at the path.
+
+    ``Path.write_text`` follows a symlink and truncates whatever it points at,
+    and the pid path is a name the user chose (#57).
+    """
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    flags |= getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags, 0o644)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(str(os.getpid()))
+
+
 class _MetricsServer:
     """Tiny Prometheus metrics HTTP server."""
 
@@ -324,7 +337,11 @@ async def _export_async(
                         style="red",
                     )
                     raise typer.Exit(code=1)
-        pid_file_path.write_text(str(os.getpid()))
+        try:
+            _write_pid_file(pid_file_path)
+        except OSError as e:
+            console.print(f"Cannot write PID file {pid_file}: {e}", style="red")
+            raise typer.Exit(code=2) from e
 
     # Start metrics server
     metrics_server = None
