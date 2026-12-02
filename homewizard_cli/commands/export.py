@@ -491,16 +491,6 @@ async def _export_async(
                         data = await c.get_json_v2("/api/measurement", Measurement)
                     else:
                         data = await c.get_json("/api/v1/data", Measurement)
-                    if store:
-                        store.append(data.model_dump(), serial)
-                        prune_counter += 1
-                        if retain_days is not None and prune_counter % 60 == 0:
-                            deleted = store.retain(retain_days)
-                            if deleted:
-                                console.print(
-                                    f"Pruned {deleted} old rows (>{retain_days}d)",
-                                    style="green",
-                                )
                 except P1Error as e:
                     if metrics_server:
                         metrics_server.errors_total += 1
@@ -521,6 +511,28 @@ async def _export_async(
                 if metrics_server:
                     metrics_server.readings_total += 1
                     metrics_server.last_poll_timestamp = datetime.now().timestamp()
+
+                # --skip-unchanged is about the reading, so the database write
+                # is one of the outputs it governs: the same reading used to be
+                # stored on every poll (#61).
+                snapshot = data.model_dump()
+                unchanged = False
+                if tracker is not None:
+                    unchanged = bool(tracker._previous) and not tracker.changed(
+                        snapshot
+                    )
+                    tracker.update(snapshot)
+
+                if store and not unchanged:
+                    store.append(snapshot, serial)
+                    prune_counter += 1
+                    if retain_days is not None and prune_counter % 60 == 0:
+                        deleted = store.retain(retain_days)
+                        if deleted:
+                            console.print(
+                                f"Pruned {deleted} old rows (>{retain_days}d)",
+                                style="green",
+                            )
 
                 if until and evaluate_until(data.model_dump(), until):
                     console.print(f"Condition met: {until}", style="green")
@@ -555,17 +567,12 @@ async def _export_async(
                             )
                         continue
 
-                if tracker is not None:
-                    is_first = not tracker._previous
-                    changed = tracker.changed(data.model_dump())
-                    if not is_first and not changed:
-                        tracker.update(data.model_dump())
-                        if watch is None:
-                            break
-                        with contextlib.suppress(TimeoutError):
-                            await asyncio.wait_for(shutdown_event.wait(), timeout=watch)
-                        continue
-                    tracker.update(data.model_dump())
+                if unchanged:
+                    if watch is None:
+                        break
+                    with contextlib.suppress(TimeoutError):
+                        await asyncio.wait_for(shutdown_event.wait(), timeout=watch)
+                    continue
 
                 payload_dict = data.model_dump()
 
