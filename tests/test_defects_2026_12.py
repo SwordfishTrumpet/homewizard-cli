@@ -601,3 +601,74 @@ def test_62_a_failed_write_keeps_the_reading_for_the_retry(tmp_path):
         if line and not line.startswith("timestamp,")
     ]
     assert len(rows) == 1
+
+
+def test_82_a_retried_file_write_does_not_store_the_row_twice(tmp_path):
+    from homewizard_cli.commands.export import _export_async
+
+    target = tmp_path / "out.csv"
+    db = tmp_path / "energy.db"
+    attempts = {"writes": 0}
+
+    class FlakyHandle:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def write(self, data):
+            attempts["writes"] += 1
+            if attempts["writes"] == 1:
+                raise OSError(errno.EIO, "transient failure")
+
+        def flush(self):
+            pass
+
+        def fileno(self):
+            return -1
+
+    real_open = pathlib.Path.open
+
+    def _open(self, *args, **kwargs):
+        if str(self) == str(target):
+            return FlakyHandle()
+        return real_open(self, *args, **kwargs)
+
+    class _FastAsyncio:
+        def __getattr__(self, name):
+            return getattr(asyncio, name)
+
+        async def wait_for(self, fut, timeout=None):
+            if asyncio.iscoroutine(fut):
+                fut.close()
+            raise TimeoutError
+
+    readings = [_measurement(), _measurement()]
+
+    async def _run():
+        with patch(
+            "homewizard_cli.commands.export.resolve_client",
+            return_value=_client(readings),
+        ), patch.object(pathlib.Path, "open", _open), patch(
+            "homewizard_cli.commands.export.asyncio", _FastAsyncio()
+        ):
+            try:
+                await _export_async(
+                    format="csv",
+                    watch=0.01,
+                    file=str(target),
+                    db=str(db),
+                    host="127.0.0.1",
+                    request_timeout=1.0,
+                    skip_unchanged=True,
+                )
+            except (RuntimeError, TimeoutError):
+                pass
+
+    asyncio.run(_run())
+    store = MeasurementStore(str(db))
+    try:
+        assert len(list(store.query())) == 1
+    finally:
+        store.close()

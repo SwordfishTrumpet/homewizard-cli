@@ -8,6 +8,7 @@ import signal
 import time
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import typer
 from rich.console import Console
@@ -468,11 +469,16 @@ async def _export_async(
         """Append one record, or raise: a write that did not happen is a failure.
 
         Returning quietly left the command reporting success with an empty file
-        (issue #82). One trailing newline per record keeps a run of records in
-        one stream readable (#64).
+        (issue #82), and a rotation it could not undo left the record dropped
+        without a word. One trailing newline per record keeps a run of records
+        in one stream readable (#64).
         """
         if file_handle is None:
-            return
+            if file_path is None:
+                return
+            raise WriteError(
+                f"Refusing to write {file_path}: the open file is a rotated period"
+            )
         try:
             file_handle.write(buf.rstrip("\n") + "\n")
             file_handle.flush()
@@ -521,6 +527,9 @@ async def _export_async(
     # the real database error with an UnboundLocalError and skipped the PID
     # file removal (issue #21).
     store: MeasurementStore | None = None
+    #: The reading already appended to SQLite, so retrying its file write does
+    #: not store it twice (#82).
+    appended_snapshot: dict[str, Any] | None = None
 
     try:
         async with client as c:
@@ -565,8 +574,9 @@ async def _export_async(
                     and not tracker.changed(snapshot)
                 )
 
-                if store and not unchanged:
+                if store and not unchanged and snapshot != appended_snapshot:
                     store.append(snapshot, serial)
+                    appended_snapshot = snapshot
                     prune_counter += 1
                     if retain_days is not None and prune_counter % 60 == 0:
                         deleted = store.retain(retain_days)
