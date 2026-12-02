@@ -19,14 +19,31 @@ def write_raw(data: Measurement, console: Console):
             lines.append(f"0-0:1.0.0({compact_ts}S)")
     lines.append(f"1-3:0.2.8({data.smr_version})")
     lines.append(f"0-0:96.1.1({data.unique_id})")
-    lines.append(f"1-0:1.8.1({data.total_power_import_t1_kwh:06.3f}*kWh)")
-    lines.append(f"1-0:1.8.2({data.total_power_import_t2_kwh:06.3f}*kWh)")
+    # API v2 reports a total with no tariff split. Two zero counters would claim
+    # the meter imported nothing, so the telegram carries the total it does
+    # know instead (#81).
+    if (
+        data.total_power_import_t1_kwh == 0.0
+        and data.total_power_import_t2_kwh == 0.0
+        and data.total_power_import_kwh
+    ):
+        lines.append(f"1-0:1.8.0({data.total_power_import_kwh:06.3f}*kWh)")
+    else:
+        lines.append(f"1-0:1.8.1({data.total_power_import_t1_kwh:06.3f}*kWh)")
+        lines.append(f"1-0:1.8.2({data.total_power_import_t2_kwh:06.3f}*kWh)")
     if data.total_power_import_t3_kwh is not None:
         lines.append(f"1-0:1.8.3({data.total_power_import_t3_kwh:06.3f}*kWh)")
     if data.total_power_import_t4_kwh is not None:
         lines.append(f"1-0:1.8.4({data.total_power_import_t4_kwh:06.3f}*kWh)")
-    lines.append(f"1-0:2.8.1({data.total_power_export_t1_kwh:06.3f}*kWh)")
-    lines.append(f"1-0:2.8.2({data.total_power_export_t2_kwh:06.3f}*kWh)")
+    if (
+        data.total_power_export_t1_kwh == 0.0
+        and data.total_power_export_t2_kwh == 0.0
+        and data.total_power_export_kwh
+    ):
+        lines.append(f"1-0:2.8.0({data.total_power_export_kwh:06.3f}*kWh)")
+    else:
+        lines.append(f"1-0:2.8.1({data.total_power_export_t1_kwh:06.3f}*kWh)")
+        lines.append(f"1-0:2.8.2({data.total_power_export_t2_kwh:06.3f}*kWh)")
     if data.total_power_export_t3_kwh is not None:
         lines.append(f"1-0:2.8.3({data.total_power_export_t3_kwh:06.3f}*kWh)")
     if data.total_power_export_t4_kwh is not None:
