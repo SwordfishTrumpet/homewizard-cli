@@ -119,7 +119,9 @@ def write_raw(data: Measurement, console: Console):
         lines.append(f"0-0:96.13.0({data.text_message})")
     lines.append("!")
     telegram_text = "\n".join(lines)
-    # DSMR spec: CRC covers the telegram up to and INCLUDING '!'
-    crc_val = _crc16(telegram_text.encode("ascii"))
+    # DSMR spec: CRC covers the telegram up to and INCLUDING '!'. The meter's
+    # free text fields can carry a non-ASCII character, and one of those used to
+    # abort the whole command with a codec error (#65).
+    crc_val = _crc16(telegram_text.encode("utf-8"))
     telegram_text += f"{crc_val:04X}"
     console.print(telegram_text, soft_wrap=True)
