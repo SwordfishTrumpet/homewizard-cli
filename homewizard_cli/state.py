@@ -2,6 +2,7 @@
 
 import statistics
 from collections import deque
+from typing import Any
 
 
 class Aggregator:
@@ -29,28 +30,43 @@ class Aggregator:
 
 
 class DeltaTracker:
+    """Remember the last reading and report what moved.
+
+    ``update()`` returns numeric differences for the ``--delta`` table.
+    ``changed()`` answers "is this a different reading?", and export uses it to
+    decide whether to write at all, so it compares every field the model holds:
+    a water sub-meter only appears in ``external`` and a changed model name or
+    message is a changed reading too (issue #62).
+    """
+
     def __init__(self, fields: list[str] | None = None):
         self.fields = fields
-        self._previous: dict[str, float] = {}
+        self._previous: dict[str, Any] = {}
+
+    def _tracked(self, key: str) -> bool:
+        return self.fields is None or key in self.fields
 
     def update(self, data: dict) -> dict[str, tuple]:
         changes = {}
         for k, v in data.items():
-            if isinstance(v, (int, float)) and (
-                self.fields is None or k in self.fields
+            if not self._tracked(k):
+                continue
+            prev = self._previous.get(k)
+            if prev is not None and isinstance(v, (int, float)) and isinstance(
+                prev, (int, float)
             ):
-                prev = self._previous.get(k)
-                if prev is not None and v != prev:
-                    changes[k] = (prev, v, v - prev)
-                self._previous[k] = v if isinstance(v, float) else float(v)
+                number = v if isinstance(v, float) else float(v)
+                if number != prev:
+                    changes[k] = (prev, number, number - prev)
+                self._previous[k] = number
+            else:
+                self._previous[k] = v
         return changes
 
     def changed(self, data: dict) -> bool:
         for k, v in data.items():
-            if isinstance(v, (int, float)) and (
-                self.fields is None or k in self.fields
-            ):
-                prev = self._previous.get(k)
-                if prev is not None and v != prev:
-                    return True
+            if not self._tracked(k):
+                continue
+            if k in self._previous and self._previous[k] != v:
+                return True
         return False
