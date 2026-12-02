@@ -15,7 +15,7 @@
       {
         packages.default = python.pkgs.buildPythonApplication {
           pname = "homewizard-cli";
-          version = "0.5.0";
+          version = "0.5.1";
           pyproject = true;
 
           src = ./.;
