@@ -185,7 +185,8 @@ def test_write_cost_json():
     console = MagicMock()
     console.print = MagicMock()
     _write_cost({"total_cost": 10.0, "currency": "EUR"}, Format.JSON, console, False)
-    printed = console.print.call_args[0][0]
+    # JSON goes to the stream, not through rich's renderer (issue #66).
+    printed = console.file.write.call_args[0][0]
     assert "10.0" in printed
 
 

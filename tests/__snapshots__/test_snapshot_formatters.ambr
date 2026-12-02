@@ -239,7 +239,6 @@
   # TYPE p1_total_gas_m3 counter
   p1_total_gas_m3 7252.631
   
-  
   '''
 # ---
 # name: test_snapshot_prometheus_basic
@@ -263,7 +262,6 @@
   # HELP p1_total_gas_m3 Total gas consumption in m3
   # TYPE p1_total_gas_m3 counter
   p1_total_gas_m3 7252.0
-  
   
   '''
 # ---
