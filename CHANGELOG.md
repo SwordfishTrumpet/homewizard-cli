@@ -5,6 +5,39 @@ All notable changes to homewizard-cli will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-02
+
+- Harden the container image further and register this batch's checks (#68-#71)
+- Harden the image and stop the docs promising a release that does not exist (#68, #69, #70, #71)
+- Register the checks for this batch's fixes (#57-#82)
+- Store a reading once when its file write is retried and fail a dropped record (#82)
+- Advance the skip snapshot only after a write and keep the header per file (#62, #64)
+- Narrow file_path in the rotation closure so the type check passes (#63)
+- Cover the 2026-12-02 batch with regression tests and docs (#57-#82)
+- Neutralize spreadsheet formulas in the history CSV and TSV export (#76)
+- Stream history rows from SQLite and add a --limit option (#72)
+- Name the v2 fields in the REST sensors that read the v2 endpoint (#75)
+- Stop an alert command that never returns so the watch loop continues (#74)
+- Probe discovered devices concurrently instead of one at a time (#73)
+- Encode the telegram as UTF-8 so non-ASCII meter text does not abort it (#65)
+- Name tariffs 3 and 4 correctly and print a gas reading with no serial (#78, #79)
+- Carry the reported total when the meter sends no tariff split (#81)
+- Report an upstream meter failure as a failure and bound the proxy cache (#59, #60)
+- Write the fixed-schema header once per stream, not once per record (#64)
+- Fail with a non-zero exit when mqtt export has no broker or topic (#77)
+- Raise when a record cannot be written instead of reporting success (#82)
+- Date a rotated archive from the period the file already holds (#63)
+- Do not store an unchanged reading when --skip-unchanged is set (#61)
+- Treat pid 0 and -1 as stale so a placeholder does not block every start (#58)
+- Refuse a pid file that cannot be written safely (#57)
+- Compare every field, not only numbers, when skipping unchanged readings (#62)
+- Reject non-finite and out-of-range meter numbers (#67)
+- Reject an impossible calendar date instead of printing it as meter time (#80)
+- Print machine-readable JSON without rich markup parsing (#66)
+- Document how to withdraw a bad release (#56)
+- Stop publishing to PyPI from the tag workflow (#55)
+- Rewrite the README as a product manual
+
 ## [0.4.0] - 2026-11-19
 
 - Document the batch and register its checks (#28 and the shared docs)
