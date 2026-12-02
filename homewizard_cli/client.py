@@ -50,6 +50,17 @@ def _drop_unreportable_values(payload: dict[str, Any]) -> bool:
     return dropped
 
 
+def _first_error_message(error: ValidationError) -> str:
+    """Name the field that failed and what was wrong with it."""
+    errors = error.errors()
+    if not errors:
+        return str(error)
+    first = errors[0]
+    where = ".".join(str(part) for part in first.get("loc", ()))
+    message = first.get("msg", str(error))
+    return f"{where}: {message}" if where else message
+
+
 def parse_response(text: str, model: Type[T], request: str) -> T:
     """Parse a device response into *model*, or raise ParseError (exit 5)."""
     try:
@@ -68,17 +79,17 @@ def parse_response(text: str, model: Type[T], request: str) -> T:
         if isinstance(payload, dict) and _drop_unreportable_values(payload):
             try:
                 parsed = model.model_validate(payload)
-            except ValidationError:
-                pass
-            else:
-                log.warning(
-                    "Ignoring a value the meter cannot report in %s", request
-                )
-                return parsed
-        errors = e.errors()
-        first = errors[0].get("msg", str(e)) if errors else str(e)
+            except ValidationError as retry_error:
+                # The repaired body still fails, so this is the error worth
+                # reporting: the first one named a field that was dropped (#83).
+                raise ParseError(
+                    f"Could not parse the response to {request}: "
+                    f"{_first_error_message(retry_error)}"
+                ) from retry_error
+            log.warning("Ignoring a value the meter cannot report in %s", request)
+            return parsed
         raise ParseError(
-            f"Could not parse the response to {request}: {first}"
+            f"Could not parse the response to {request}: {_first_error_message(e)}"
         ) from e
 
 
