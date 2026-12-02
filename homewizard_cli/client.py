@@ -2,8 +2,11 @@
 
 import asyncio
 import contextlib
+import json
+import logging
+import math
 import os
-from typing import Type, TypeVar
+from typing import Any, Type, TypeVar
 
 import httpx
 from pydantic import BaseModel, ValidationError
@@ -14,6 +17,9 @@ from .errors import (
     ParseError,
     TimeoutError,
 )
+from .models.measurement import MAX_METER_MAGNITUDE
+
+log = logging.getLogger(__name__)
 
 _MAX_BACKOFF = 8.0
 
@@ -29,11 +35,46 @@ def _unreachable(host: str, request: str, error: Exception) -> DeviceNotFoundErr
     )
 
 
+def _drop_unreportable_values(payload: dict[str, Any]) -> bool:
+    """Remove values no meter can report; True when anything went."""
+    dropped = False
+    for key, value in list(payload.items()):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        if isinstance(value, float) and not math.isfinite(value):
+            payload.pop(key)
+            dropped = True
+        elif isinstance(value, int) and abs(value) > MAX_METER_MAGNITUDE:
+            payload.pop(key)
+            dropped = True
+    return dropped
+
+
 def parse_response(text: str, model: Type[T], request: str) -> T:
     """Parse a device response into *model*, or raise ParseError (exit 5)."""
     try:
         return model.model_validate_json(text)
     except ValidationError as e:
+        # One number the meter cannot have measured must not blank the whole
+        # reading: drop it and parse again, so no writer ever sees an infinity
+        # (issue #67). A genuinely broken body still fails below.
+        try:
+            # The stdlib parser keeps an out-of-range number as an infinity, so
+            # this recovery can find and drop it; the fast parser refuses the
+            # whole document instead.
+            payload = json.loads(text)
+        except ValueError:
+            payload = None
+        if isinstance(payload, dict) and _drop_unreportable_values(payload):
+            try:
+                parsed = model.model_validate(payload)
+            except ValidationError:
+                pass
+            else:
+                log.warning(
+                    "Ignoring a value the meter cannot report in %s", request
+                )
+                return parsed
         errors = e.errors()
         first = errors[0].get("msg", str(e)) if errors else str(e)
         raise ParseError(
