@@ -5,6 +5,7 @@ import contextlib
 import errno
 import os
 import signal
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -63,6 +64,23 @@ def _write_pid_file(path: Path) -> None:
     fd = os.open(path, flags, 0o644)
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         handle.write(str(os.getpid()))
+
+
+def _period_key(when: datetime, rotate: str | None) -> str | None:
+    """The rotation period a moment belongs to."""
+    if rotate == "daily":
+        return when.strftime("%Y-%m-%d")
+    if rotate == "hourly":
+        return when.strftime("%Y-%m-%dT%H")
+    return None
+
+
+def _period_key_from_timestamp(stamp: float, rotate: str | None) -> str | None:
+    """The period a file last written at *stamp* belongs to."""
+    fmt = {"daily": "%Y-%m-%d", "hourly": "%Y-%m-%dT%H"}.get(rotate or "")
+    if fmt is None:
+        return None
+    return time.strftime(fmt, time.localtime(stamp))
 
 
 class _MetricsServer:
@@ -364,18 +382,24 @@ async def _export_async(
 
     if file:
         file_path = Path(file)
+        if rotate is not None and file_path.exists():
+            # A restart mid-period must not misfile what the file already
+            # holds: the period of its last write is where those records
+            # belong when the file is archived (#63).
+            try:
+                last_rotation_key = _period_key_from_timestamp(
+                    file_path.stat().st_mtime, rotate
+                )
+            except OSError:
+                last_rotation_key = None
         file_handle = file_stack.enter_context(file_path.open("a"))
 
     def _check_rotation():
         nonlocal file_handle, last_rotation_key
         if rotate is None or file_handle is None:
             return
-        now = datetime.now()
-        if rotate == "daily":
-            current_key = now.strftime("%Y-%m-%d")
-        elif rotate == "hourly":
-            current_key = now.strftime("%Y-%m-%dT%H")
-        else:
+        current_key = _period_key(datetime.now(), rotate)
+        if current_key is None:
             return
 
         if last_rotation_key is None:
