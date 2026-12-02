@@ -4,6 +4,7 @@ import contextlib
 import logging
 import sqlite3
 from datetime import datetime, timedelta
+from collections.abc import Iterator
 from pathlib import Path
 from types import UnionType
 from typing import Any, Union, get_args, get_origin
@@ -179,9 +180,16 @@ class MeasurementStore:
         agg: str | None = None,
         device_serial: str | None = None,
         top_n: int | None = None,
-    ) -> list[dict]:
+        limit: int | None = None,
+    ) -> Iterator[dict[str, Any]]:
+        """Stream the matching readings.
+
+        The result is an iterator, not a list: a month of one-minute readings is
+        hundreds of megabytes of dictionaries, and every caller that needs them
+        all either prints or sums them anyway (§#72).
+        """
         if self._conn is None:
-            return []
+            return
         if fields:
             select_cols = [f for f in fields if f in self._get_columns()]
         else:
@@ -222,6 +230,10 @@ class MeasurementStore:
                 else f"ORDER BY {field_for_rank} ASC"
             )
             limit_clause = f"LIMIT {abs(top_n)}"
+        elif limit is not None:
+            if limit < 0:
+                raise ValueError("limit must be zero or positive")
+            limit_clause = f"LIMIT {limit}"
 
         if agg and agg in _AGG_INTERVALS:
             period_fmt = _AGG_INTERVALS[agg]
@@ -274,15 +286,12 @@ class MeasurementStore:
             )
 
         cursor = self._conn.execute(sql, params)
-        rows = cursor.fetchall()
-        result: list[dict] = []
-        for row in rows:
+        for row in cursor:
             d = dict(row)
             if "external" in d and isinstance(d["external"], str):
                 with contextlib.suppress(Exception):
                     d["external"] = _loads_json(d["external"])
-            result.append(d)
-        return result
+            yield d
 
     def info(self) -> dict:
         if self._conn is None:

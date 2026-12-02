@@ -211,6 +211,9 @@ def history(
     ),
     info: bool = typer.Option(False, "--info", help="Database metadata"),
     vacuum: bool = typer.Option(False, "--vacuum", help="Reclaim disk space"),
+    limit: int | None = typer.Option(
+        None, "--limit", help="Stop after this many rows"
+    ),
 ):
     """Query historical measurement data from a SQLite database."""
     asyncio.run(
@@ -232,6 +235,7 @@ def history(
             db=db,
             info=info,
             vacuum=vacuum,
+            limit=limit,
         )
     )
 
@@ -254,6 +258,7 @@ async def _history_async(
     db: str = DEFAULT_DB,
     info: bool = False,
     vacuum: bool = False,
+    limit: int | None = None,
 ):
     console = Console()
 
@@ -318,13 +323,16 @@ async def _history_async(
             )
             return
 
-        rows = store.query(
-            start=start,
-            end=end,
-            fields=field_list,
-            agg=agg,
-            device_serial=device_id,
-            top_n=top_n,
+        rows = list(
+            store.query(
+                start=start,
+                end=end,
+                fields=field_list,
+                agg=agg,
+                device_serial=device_id,
+                top_n=top_n,
+                limit=limit,
+            )
         )
 
         if not rows:
@@ -380,14 +388,16 @@ def _run_comparison(
         console.print(f"Unknown compare period: {compare}", style="red")
         return
 
-    current_rows = store.query(
-        start=start, end=end, fields=fields, device_serial=device_id
+    current_rows = list(
+        store.query(start=start, end=end, fields=fields, device_serial=device_id)
     )
-    prior_rows = store.query(
-        start=prior_start.isoformat(),
-        end=prior_end.isoformat(),
-        fields=fields,
-        device_serial=device_id,
+    prior_rows = list(
+        store.query(
+            start=prior_start.isoformat(),
+            end=prior_end.isoformat(),
+            fields=fields,
+            device_serial=device_id,
+        )
     )
 
     comparison = _compute_comparison(current_rows, prior_rows, fields)
