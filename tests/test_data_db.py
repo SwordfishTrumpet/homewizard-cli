@@ -65,7 +65,7 @@ def test_data_db_one_shot_writes_row():
             assert result.exit_code == 0
 
             store = MeasurementStore(db_path)
-            rows = store.query()
+            rows = list(store.query())
             assert len(rows) == 1
             assert rows[0]["active_power_w"] == 500.0
             store.close()
@@ -90,7 +90,7 @@ def test_power_db_writes_row():
             assert result.exit_code == 0
 
             store = MeasurementStore(db_path)
-            rows = store.query()
+            rows = list(store.query())
             assert len(rows) == 1
             assert rows[0]["active_power_w"] == 500.0
             store.close()
@@ -155,7 +155,7 @@ def test_combined_db_writes_row():
             assert result.exit_code == 0
 
             store = MeasurementStore(db_path)
-            rows = store.query()
+            rows = list(store.query())
             assert len(rows) == 1
             store.close()
     finally:
@@ -179,7 +179,7 @@ def test_energy_db_writes_row():
             assert result.exit_code == 0
 
             store = MeasurementStore(db_path)
-            rows = store.query()
+            rows = list(store.query())
             assert len(rows) == 1
             store.close()
     finally:
@@ -203,7 +203,7 @@ def test_gas_db_writes_row():
             assert result.exit_code == 0
 
             store = MeasurementStore(db_path)
-            rows = store.query()
+            rows = list(store.query())
             assert len(rows) == 1
             store.close()
     finally:
@@ -255,7 +255,7 @@ def test_water_db_writes_row():
             assert result.exit_code == 0
 
             store = MeasurementStore(db_path)
-            rows = store.query()
+            rows = list(store.query())
             assert len(rows) == 1
             store.close()
     finally:
@@ -298,7 +298,7 @@ def test_data_db_logs_row_when_device_info_fails():
             assert result.exit_code == 0
 
             store = MeasurementStore(db_path)
-            rows = store.query()
+            rows = list(store.query())
             assert len(rows) == 1
             assert rows[0]["device_serial"] == "abc123"
             store.close()

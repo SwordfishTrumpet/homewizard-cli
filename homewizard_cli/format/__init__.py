@@ -53,7 +53,12 @@ def get_format(format_str: str, is_tty: bool = False) -> Format:
     return Format(format_str)
 
 
-def write_data(data, format: Format, console: Console):
+#: The writers that can leave their fixed header out, for a stream that already
+#: carries one: ``export --watch --file`` appends many records to one file (#64).
+HEADERED_FORMATS = frozenset({Format.CSV, Format.TSV, Format.PROMETHEUS})
+
+
+def write_data(data, format: Format, console: Console, header: bool = True):
     if format == Format.MQTT:
         raise WriteError(
             "MQTT format is only available with the export command "
@@ -62,4 +67,7 @@ def write_data(data, format: Format, console: Console):
     if format == Format.AUTO:
         format = get_format("auto", console.is_terminal)
     writer = FORMAT_WRITERS.get(format, write_json)
-    writer(data, console)
+    if format in HEADERED_FORMATS:
+        writer(data, console, header=header)
+    else:
+        writer(data, console)

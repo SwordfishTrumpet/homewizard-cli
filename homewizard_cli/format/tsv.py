@@ -9,8 +9,8 @@ from homewizard_cli.models import DataResponse
 from ..util import _meter_timestamp_with_offset
 
 
-def write_tsv(data: DataResponse, console: Console):
-    """Output data as TSV."""
+def write_tsv(data: DataResponse, console: Console, header: bool = True):
+    """Output one TSV record, with the header row only when asked for (#64)."""
     fields = [
         "timestamp",
         "active_power_w",
@@ -39,5 +39,6 @@ def write_tsv(data: DataResponse, console: Console):
         str(data.total_power_export_kwh),
         str(data.total_gas_m3) if data.total_gas_m3 is not None else "",
     ]
-    output = "\t".join(fields) + "\n" + "\t".join(values)
-    console.file.write(output)
+    lines = ["\t".join(fields)] if header else []
+    lines.append("\t".join(values))
+    console.file.write("\n".join(lines) + "\n")

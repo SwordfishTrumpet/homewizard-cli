@@ -156,16 +156,27 @@ def _format_value(v: object) -> str:
     return str(v)
 
 
+#: A spreadsheet runs a cell as a formula when it starts with one of these.
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
 def _machine_value(v: object) -> str:
     """Format a value for CSV/TSV, where a consumer parses the field back.
 
     Numbers stay numbers (``10201.212``, never ``10,201.212``) and an absent
     value is an empty field, so ``float()`` and spreadsheets see the row as
     data instead of display text (#37).
+
+    A text field the meter supplied is quoted with a leading apostrophe when it
+    would otherwise open as a formula: a serial or SSID of ``=HYPERLINK(...)``
+    is data, and opening the export must not run it (issue #76).
     """
     if v is None:
         return ""
-    return str(v)
+    text = str(v)
+    if isinstance(v, str) and text.startswith(_FORMULA_PREFIXES):
+        return "'" + text
+    return text
 
 
 @app.callback(invoke_without_command=True)
@@ -211,6 +222,9 @@ def history(
     ),
     info: bool = typer.Option(False, "--info", help="Database metadata"),
     vacuum: bool = typer.Option(False, "--vacuum", help="Reclaim disk space"),
+    limit: int | None = typer.Option(
+        None, "--limit", help="Stop after this many rows"
+    ),
 ):
     """Query historical measurement data from a SQLite database."""
     asyncio.run(
@@ -232,6 +246,7 @@ def history(
             db=db,
             info=info,
             vacuum=vacuum,
+            limit=limit,
         )
     )
 
@@ -254,6 +269,7 @@ async def _history_async(
     db: str = DEFAULT_DB,
     info: bool = False,
     vacuum: bool = False,
+    limit: int | None = None,
 ):
     console = Console()
 
@@ -318,13 +334,16 @@ async def _history_async(
             )
             return
 
-        rows = store.query(
-            start=start,
-            end=end,
-            fields=field_list,
-            agg=agg,
-            device_serial=device_id,
-            top_n=top_n,
+        rows = list(
+            store.query(
+                start=start,
+                end=end,
+                fields=field_list,
+                agg=agg,
+                device_serial=device_id,
+                top_n=top_n,
+                limit=limit,
+            )
         )
 
         if not rows:
@@ -380,14 +399,16 @@ def _run_comparison(
         console.print(f"Unknown compare period: {compare}", style="red")
         return
 
-    current_rows = store.query(
-        start=start, end=end, fields=fields, device_serial=device_id
+    current_rows = list(
+        store.query(start=start, end=end, fields=fields, device_serial=device_id)
     )
-    prior_rows = store.query(
-        start=prior_start.isoformat(),
-        end=prior_end.isoformat(),
-        fields=fields,
-        device_serial=device_id,
+    prior_rows = list(
+        store.query(
+            start=prior_start.isoformat(),
+            end=prior_end.isoformat(),
+            fields=fields,
+            device_serial=device_id,
+        )
     )
 
     comparison = _compute_comparison(current_rows, prior_rows, fields)

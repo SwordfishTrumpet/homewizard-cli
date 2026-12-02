@@ -71,7 +71,7 @@ class TestMeasurementStore:
             store = MeasurementStore(db_path)
             data = _sample_data()
             store.append(data, "DEV001")
-            rows = store.query()
+            rows = list(store.query())
             assert len(rows) == 1
             assert rows[0]["device_serial"] == "DEV001"
             assert rows[0]["active_power_w"] == 456.789
@@ -92,7 +92,7 @@ class TestMeasurementStore:
 
             data = _sample_data({"external": [FakeExternal()]})
             store.append(data, "DEV001")
-            rows = store.query()
+            rows = list(store.query())
             ext = rows[0]["external"]
             assert isinstance(ext, list)
             assert ext[0]["type"] == "water_meter"
@@ -106,11 +106,11 @@ class TestMeasurementStore:
         try:
             store = _store_with_data(db_path, "DEV001", 3)
             store.append(_sample_data(), "DEV002")
-            rows_dev1 = store.query(device_serial="DEV001")
+            rows_dev1 = list(store.query(device_serial="DEV001"))
             assert len(rows_dev1) == 3
-            rows_dev2 = store.query(device_serial="DEV002")
+            rows_dev2 = list(store.query(device_serial="DEV002"))
             assert len(rows_dev2) == 1
-            rows_all = store.query()
+            rows_all = list(store.query())
             assert len(rows_all) == 4
             store.close()
         finally:
@@ -150,12 +150,12 @@ class TestMeasurementStore:
                 conn.commit()
 
             three_hours_ago = (now - timedelta(hours=3)).isoformat()
-            rows = store.query(start=three_hours_ago)
+            rows = list(store.query(start=three_hours_ago))
             assert len(rows) == 4  # T-3h through T (inclusive)
 
             specific_start = (now - timedelta(hours=2, minutes=30)).isoformat()
             specific_end = (now - timedelta(hours=1, minutes=30)).isoformat()
-            rows = store.query(start=specific_start, end=specific_end)
+            rows = list(store.query(start=specific_start, end=specific_end))
             assert len(rows) == 1  # T-2h
             store.close()
         finally:
@@ -192,7 +192,7 @@ class TestMeasurementStore:
                 )
                 conn.commit()
 
-            rows = store.query(agg="daily")
+            rows = list(store.query(agg="daily"))
             assert len(rows) <= 3
             assert "period" in rows[0]
             assert "total_power_import_kwh_avg" in rows[0]
@@ -211,11 +211,11 @@ class TestMeasurementStore:
             for i in range(10):
                 data = _sample_data({"active_power_w": float(i * 100)})
                 store.append(data, "DEV001")
-            top5 = store.query(top_n=5)
+            top5 = list(store.query(top_n=5))
             assert len(top5) == 5
             # Highest active_power_w values should be 900, 800, 700, 600, 500
             assert top5[0]["active_power_w"] == 900.0
-            bottom5 = store.query(top_n=-5)
+            bottom5 = list(store.query(top_n=-5))
             assert len(bottom5) == 5
             assert bottom5[0]["active_power_w"] == 0.0
             store.close()
@@ -319,7 +319,7 @@ class TestMeasurementStore:
         try:
             store = MeasurementStore(db_path)
             store.append(_sample_data(), None)
-            rows = store.query()
+            rows = list(store.query())
             assert len(rows) == 1
             assert rows[0]["device_serial"] == "abc123"  # the reading's unique_id
             store.close()
@@ -377,7 +377,7 @@ class TestMeasurementStore:
         store = MeasurementStore(None)
         assert store._conn is None
         store.append(_sample_data(), "DEV001")
-        assert store.query() == []
+        assert list(store.query()) == []
         assert store.info()["row_count"] == 0
         assert store.list_devices() == []
         assert store.since_last() is None
@@ -425,7 +425,7 @@ class TestBatchedCommits:
             # a fresh connection sees all rows (close() flushed)
             store2 = MeasurementStore(db_path)
             try:
-                rows = store2.query()
+                rows = list(store2.query())
                 assert len(rows) == 5
             finally:
                 store2.close()

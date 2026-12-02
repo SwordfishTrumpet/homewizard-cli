@@ -728,6 +728,11 @@ homewizard-cli telegram --validate
 CRC: 522F (Valid)
 ```
 
+The telegram names all four tariffs, so a T3 or T4 meter is not shown as T2. Two cases are worth
+knowing: a meter that reports only a total (no per-tariff counters) produces the `1-0:1.8.0` and
+`1-0:2.8.0` totals instead of two counter lines that would both read zero, and a gas reading is
+printed even when the meter sends no gas serial.
+
 The checksum covers the telegram up to and including the `!`, with the original CRLF line endings.
 A reader that normalises line endings to LF will compute a different value and report a valid
 telegram as broken; that is a property of the format, not of your meter.
@@ -835,6 +840,7 @@ homewizard-cli history --vacuum
 | `--since-last` | From the newest stored row to now |
 | `--compare last-week\|last-month\|last-year` | The same window, one step back |
 | `--top N`, `--bottom N` | The N highest or lowest rows |
+| `--limit N` | Stop after N rows, which keeps a large file cheap to read |
 | `--fields a,b` | Columns to select |
 | `--device-id SERIAL` | One device from the file |
 | `--list-devices` | Every device serial in the file |
@@ -851,6 +857,10 @@ the writer closes, prunes or vacuums. `export --retain-days N` prunes automatica
 `--format csv` and `--format tsv` are meant for other programs: numbers come out without thousands
 separators, an absent value is an empty field rather than a dash, and TSV keeps its tabs. Use
 `--format json` when you want the values typed instead of rendered.
+
+A text field the meter supplied that starts with `=`, `+`, `-` or `@` gets a leading apostrophe in
+CSV and TSV, so opening the export in a spreadsheet shows the serial or SSID instead of running it
+as a formula.
 
 ## 17. Work out what a period costs
 
@@ -948,7 +958,13 @@ What it does when things go wrong:
   previous one is put back under its current name, so a record is never filed under the wrong
   period.
 - **A running process is not doubled.** An existing, live PID in the PID file stops the command
-  with exit code 1; a stale PID is ignored and overwritten.
+  with exit code 1; a stale PID is ignored and overwritten. A PID file holding `0`, `-1` or a
+  number no process owns counts as stale, and the file is never written through a symlink.
+- **A write that failed is a failure.** A full disk or a refused file stops the command with a
+  non-zero exit instead of leaving an empty file behind and reporting success. `--format mqtt`
+  without `--broker` and `--topic` exits 2 for the same reason: nothing was exported.
+- **One header per file.** With `--file` and a fixed-schema format (csv, tsv, prometheus) the
+  header is written once, at the start of the stream, not on every reading.
 - **Ctrl+C and SIGTERM shut down cleanly:** MQTT connections close, files flush, the metrics
   server stops, the PID file is removed.
 
@@ -993,6 +1009,10 @@ curl -H "Authorization: Bearer $PROXY_TOKEN" http://localhost:8000/obis/1-0:1.8.
 | `--auth-token` | Token callers must send; generated and printed when omitted |
 
 The proxy checks that it can reach the meter before it starts, and refuses to start if it cannot.
+
+A meter failure is passed on as a failure: an upstream `401` or `500` reaches the caller with the
+same status instead of a `200` carrying the error body, and it is never cached. `--cache` keeps at
+most 64 responses, so a caller cannot grow the proxy's memory one path at a time.
 
 ## 20. Feed Home Assistant
 

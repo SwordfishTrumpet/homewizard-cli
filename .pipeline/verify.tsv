@@ -32,3 +32,28 @@
 40	uv run python -m pytest tests/test_models.py::test_v2_measurement_timestamp_survives_conversion -q	0	correctness
 55	uv run python -m pytest tests/test_tooling.py::test_release_workflow_does_not_publish_to_pypi tests/test_tooling.py::test_release_workflow_still_builds_and_verifies_the_tag -q	0	build
 56	uv run python -m pytest tests/test_tooling.py::test_readme_documents_withdrawing_a_release tests/test_tooling.py::test_readme_no_longer_calls_the_pypi_step_a_leftover -q	0	docs
+57	uv run python -m pytest tests/test_defects_2026_12.py::test_57_pid_file_does_not_follow_a_symlink -q	0	security
+58	uv run python -m pytest tests/test_defects_2026_12.py::test_58_pid_zero_and_negative_are_not_live_processes -q	0	security
+59	uv run python -m pytest tests/test_defects_2026_12.py::test_59_upstream_failure_is_reported_as_a_failure -q	0	security
+60	uv run python -m pytest tests/test_defects_2026_12.py::test_60_proxy_cache_is_bounded -q	0	security
+61	uv run python -m pytest tests/test_defects_2026_12.py::test_61_skip_unchanged_does_not_store_duplicate_rows -q	0	data-integrity
+62	uv run python -m pytest tests/test_defects_2026_12.py::test_62_skip_unchanged_notices_a_changed_sub_meter -q	0	data-integrity
+63	uv run python -m pytest tests/test_defects_2026_12.py::test_63_rotation_archives_what_the_file_already_holds -q	0	data-integrity
+64	uv run python -m pytest tests/test_defects_2026_12.py::test_64_fixed_schema_writers_can_omit_the_header -q	0	correctness
+65	uv run python -m pytest tests/test_defects_2026_12.py::test_65_raw_survives_non_ascii_meter_text -q	0	portability
+66	uv run python -m pytest tests/test_defects_2026_12.py::test_66_json_output_keeps_bracketed_meter_text -q	0	correctness
+67	uv run python -m pytest tests/test_defects_2026_12.py::test_67_measurement_refuses_a_non_finite_number -q	0	correctness
+72	uv run python -m pytest tests/test_defects_2026_12.py::test_72_store_query_streams_and_honours_a_limit -q	0	performance
+73	uv run python -m pytest tests/test_defects_2026_12.py::test_73_discover_all_hosts_probes_concurrently -q	0	performance
+74	uv run python -m pytest tests/test_defects_2026_12.py::test_74_alert_command_is_stopped_at_the_timeout -q	0	operations
+75	uv run python -m pytest tests/test_defects_2026_12.py::test_75_hass_rest_v2_templates_use_v2_field_names -q	0	correctness
+76	uv run python -m pytest tests/test_defects_2026_12.py::test_76_machine_value_neutralizes_a_formula -q	0	security
+77	uv run python -m pytest tests/test_defects_2026_12.py::test_77_mqtt_export_without_broker_exits_non_zero -q	0	usability
+78	uv run python -m pytest tests/test_defects_2026_12.py::test_78_raw_and_table_name_tariffs_three_and_four -q	0	domain
+79	uv run python -m pytest tests/test_defects_2026_12.py::test_79_raw_keeps_a_gas_reading_without_a_serial -q	0	domain
+80	uv run python -m pytest tests/test_defects_2026_12.py::test_80_impossible_calendar_date_is_not_a_meter_timestamp -q	0	domain
+81	uv run python -m pytest tests/test_defects_2026_12.py::test_81_raw_reports_the_total_when_no_tariff_split_is_sent -q	0	domain
+82	uv run python -m pytest tests/test_defects_2026_12.py::test_82_a_failed_file_write_is_reported -q	0	correctness
+64	uv run python -m pytest tests/test_defects_2026_12.py::test_64_a_restart_does_not_add_a_second_header -q	0	correctness
+62	uv run python -m pytest tests/test_defects_2026_12.py::test_62_a_failed_write_keeps_the_reading_for_the_retry -q	0	data-integrity
+82	uv run python -m pytest tests/test_defects_2026_12.py::test_82_a_retried_file_write_does_not_store_the_row_twice -q	0	data-integrity

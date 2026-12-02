@@ -16,26 +16,31 @@ def _optional(value: float | None) -> str:
     return "" if value is None else str(value)
 
 
-def write_csv(data: DataResponse, console: Console):
-    """Output data as CSV."""
+def write_csv(data: DataResponse, console: Console, header: bool = True):
+    """Output one CSV record, with the header row only when asked for.
+
+    ``export --watch --file`` writes many records into one stream, so the header
+    belongs to the first of them and not to each (issue #64).
+    """
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(
-        [
-            "timestamp",
-            "active_power_w",
-            "active_power_l1_w",
-            "active_power_l2_w",
-            "active_power_l3_w",
-            "active_voltage_l1_v",
-            "active_voltage_l2_v",
-            "active_voltage_l3_v",
-            "active_frequency_hz",
-            "total_power_import_kwh",
-            "total_power_export_kwh",
-            "total_gas_m3",
-        ]
-    )
+    if header:
+            writer.writerow(
+            [
+                "timestamp",
+                "active_power_w",
+                "active_power_l1_w",
+                "active_power_l2_w",
+                "active_power_l3_w",
+                "active_voltage_l1_v",
+                "active_voltage_l2_v",
+                "active_voltage_l3_v",
+                "active_frequency_hz",
+                "total_power_import_kwh",
+                "total_power_export_kwh",
+                "total_gas_m3",
+            ]
+        )
     writer.writerow(
         [
             # The reading's own time when the meter reports one, else the moment
@@ -55,4 +60,4 @@ def write_csv(data: DataResponse, console: Console):
             _optional(data.total_gas_m3),
         ]
     )
-    console.print(output.getvalue().strip(), soft_wrap=True)
+    console.file.write(output.getvalue().rstrip("\n") + "\n")

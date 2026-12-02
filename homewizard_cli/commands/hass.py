@@ -36,6 +36,8 @@ _MQTT_SENSORS = (
     ("Current L1", "current", "measurement", "A", "mdi:current-ac"),
 )
 
+#: The canonical measurement names. MQTT mode publishes this shape, and the v1
+#: REST endpoint returns it.
 _SENSOR_FIELD = {
     "Power": "active_power_w",
     "Energy Import": "total_power_import_kwh",
@@ -43,6 +45,18 @@ _SENSOR_FIELD = {
     "Gas": "total_gas_m3",
     "Voltage L1": "active_voltage_l1_v",
     "Current L1": "active_current_l1_a",
+}
+
+#: A v2 REST sensor reads ``/api/measurement`` itself, and that endpoint speaks
+#: its own field names: a template written with the canonical names asked for
+#: keys the payload never has, so every sensor read "unknown" (issue #75).
+_SENSOR_FIELD_V2 = {
+    "Power": "power_w",
+    "Energy Import": "energy_import_kwh",
+    "Energy Export": "energy_export_kwh",
+    "Gas": "total_gas_m3",
+    "Voltage L1": "voltage_l1_v",
+    "Current L1": "current_l1_a",
 }
 
 # Sub-meters (gas/water) live in the ``external`` array on API v2 (and are
@@ -54,14 +68,17 @@ _EXTERNAL_TYPE = {
 }
 
 
-def _value_template(name: str) -> str:
+def _value_template(
+    name: str, fields: dict[str, str] | None = None
+) -> str:
     """Build the Home Assistant value_template for a sensor.
 
-    Flat fields cover power/energy/voltage/current. Gas prefers the flat v1
-    field and falls back to the ``external`` sub-meter (v2); Water is read
-    exclusively from ``external``.
+    Flat fields cover power/energy/voltage/current. Gas prefers the flat field
+    and falls back to the ``external`` sub-meter; Water is read exclusively from
+    ``external``. *fields* names the payload the sensor will actually read, so a
+    v2 REST sensor asks for v2 names (issue #75).
     """
-    field = _SENSOR_FIELD.get(name)
+    field = (_SENSOR_FIELD if fields is None else fields).get(name)
     external_type = _EXTERNAL_TYPE.get(name)
     if field is not None and external_type is not None:
         return (
@@ -199,7 +216,9 @@ async def _hass_async(
                 "state_class": state_class,
                 "unit_of_measurement": unit,
                 "icon": icon,
-                "value_template": _value_template(name),
+                "value_template": _value_template(
+                    name, _SENSOR_FIELD_V2 if api_version == "v2" else _SENSOR_FIELD
+                ),
                 "resource": f"{_protocol}://{host}{_endpoint}",
                 "device": device_cfg,
             }

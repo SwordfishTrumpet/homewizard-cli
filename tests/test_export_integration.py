@@ -155,7 +155,8 @@ def test_export_oneshot_mqtt_missing_broker():
     client = _make_client_mock()
     with patch("homewizard_cli.commands.export.resolve_client", return_value=client):
         result = runner.invoke(app, ["export", "--format", "mqtt"])
-    assert result.exit_code == 0
+    # Nothing was exported, so the exit code must not read as success (#77).
+    assert result.exit_code == 2
     assert "--broker and --topic required" in result.output
 
 

@@ -5,8 +5,10 @@ import contextlib
 import errno
 import os
 import signal
+import time
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import typer
 from rich.console import Console
@@ -14,7 +16,7 @@ from rich.console import Console
 from ..alerting import AlertDispatcher
 from ..client_factory import API_VERSIONS, resolve_client
 from ..config import load_config, resolve_host
-from ..errors import P1Error
+from ..errors import P1Error, WriteError
 from ..expr import evaluate_until, is_valid_expression
 from ..format import Format, get_format, write_data
 from ..models import Measurement
@@ -37,11 +39,49 @@ def _install_signal_handlers(shutdown_event: asyncio.Event):
 
 
 def _pid_is_alive(pid: int) -> bool:
+    """True when *pid* is a running process.
+
+    Signal 0 to 0 or -1 addresses the caller's own process group or every
+    process and always succeeds, so a pid file holding a placeholder ``0``
+    blocked every start (#58).
+    """
+    if pid <= 0:
+        return False
     try:
         os.kill(pid, 0)
         return True
     except OSError:
         return False
+
+
+def _write_pid_file(path: Path) -> None:
+    """Write our pid without following a symlink planted at the path.
+
+    ``Path.write_text`` follows a symlink and truncates whatever it points at,
+    and the pid path is a name the user chose (#57).
+    """
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    flags |= getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags, 0o644)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(str(os.getpid()))
+
+
+def _period_key(when: datetime, rotate: str | None) -> str | None:
+    """The rotation period a moment belongs to."""
+    if rotate == "daily":
+        return when.strftime("%Y-%m-%d")
+    if rotate == "hourly":
+        return when.strftime("%Y-%m-%dT%H")
+    return None
+
+
+def _period_key_from_timestamp(stamp: float, rotate: str | None) -> str | None:
+    """The period a file last written at *stamp* belongs to."""
+    fmt = {"daily": "%Y-%m-%d", "hourly": "%Y-%m-%dT%H"}.get(rotate or "")
+    if fmt is None:
+        return None
+    return time.strftime(fmt, time.localtime(stamp))
 
 
 class _MetricsServer:
@@ -324,7 +364,11 @@ async def _export_async(
                         style="red",
                     )
                     raise typer.Exit(code=1)
-        pid_file_path.write_text(str(os.getpid()))
+        try:
+            _write_pid_file(pid_file_path)
+        except OSError as e:
+            console.print(f"Cannot write PID file {pid_file}: {e}", style="red")
+            raise typer.Exit(code=2) from e
 
     # Start metrics server
     metrics_server = None
@@ -336,21 +380,38 @@ async def _export_async(
     file_path = None
     last_rotation_key = None
     file_stack = contextlib.ExitStack()
+    # The header of a fixed-schema format belongs to the first record in the
+    # stream, not to every record (#64).
+    first_file_record = True
 
     if file:
         file_path = Path(file)
+        if rotate is not None and file_path.exists():
+            # A restart mid-period must not misfile what the file already
+            # holds: the period of its last write is where those records
+            # belong when the file is archived (#63).
+            try:
+                last_rotation_key = _period_key_from_timestamp(
+                    file_path.stat().st_mtime, rotate
+                )
+            except OSError:
+                last_rotation_key = None
         file_handle = file_stack.enter_context(file_path.open("a"))
+        try:
+            already_written = file_path.stat().st_size > 0
+        except OSError:
+            already_written = False
+        if already_written:
+            # The file already carries a header, so a restart must not add a
+            # second one (#64).
+            first_file_record = False
 
     def _check_rotation():
-        nonlocal file_handle, last_rotation_key
-        if rotate is None or file_handle is None:
+        nonlocal file_handle, last_rotation_key, first_file_record
+        if rotate is None or file_handle is None or file_path is None:
             return
-        now = datetime.now()
-        if rotate == "daily":
-            current_key = now.strftime("%Y-%m-%d")
-        elif rotate == "hourly":
-            current_key = now.strftime("%Y-%m-%dT%H")
-        else:
+        current_key = _period_key(datetime.now(), rotate)
+        if current_key is None:
             return
 
         if last_rotation_key is None:
@@ -396,25 +457,34 @@ async def _export_async(
                 continue
             file_handle = file_stack.enter_context(new_handle)
             last_rotation_key = current_key
+            # A fresh file needs its own header (#64).
+            first_file_record = True
             console.print(f"  Rotated to {rotated.name}", style="green")
             return
         # Both attempts failed. last_rotation_key stays on the old period, so
         # the rotation is retried on the next write rather than being treated
         # as done while every later record is misfiled.
 
-    def _safe_write(buf: str) -> bool:
+    def _safe_write(buf: str) -> None:
+        """Append one record, or raise: a write that did not happen is a failure.
+
+        Returning quietly left the command reporting success with an empty file
+        (issue #82), and a rotation it could not undo left the record dropped
+        without a word. One trailing newline per record keeps a run of records
+        in one stream readable (#64).
+        """
         if file_handle is None:
-            return True
+            if file_path is None:
+                return
+            raise WriteError(
+                f"Refusing to write {file_path}: the open file is a rotated period"
+            )
         try:
-            file_handle.write(buf + "\n")
+            file_handle.write(buf.rstrip("\n") + "\n")
             file_handle.flush()
-            return True
         except OSError as e:
-            if e.errno == errno.ENOSPC:
-                console.print("Disk full: write skipped", style="red")
-            else:
-                console.print(f"File write error: {e}", style="red")
-            return False
+            reason = "disk full" if e.errno == errno.ENOSPC else str(e)
+            raise WriteError(f"Cannot write to {file_path}: {reason}") from e
 
     client = resolve_client(
         api_version,
@@ -438,11 +508,13 @@ async def _export_async(
     mqtt_client = None
     if format == "mqtt":
         if broker is None or topic is None:
+            # Exit non-zero: a script that exported nothing must not read as a
+            # successful export (issue #77).
             console.print(
                 "--broker and --topic required for mqtt format",
                 style="red",
             )
-            return
+            raise typer.Exit(code=2)
         from ..format.mqtt import PersistentMqttClient
 
         mqtt_client = PersistentMqttClient(broker=broker, topic=topic, qos=qos or 0)
@@ -455,6 +527,9 @@ async def _export_async(
     # the real database error with an UnboundLocalError and skipped the PID
     # file removal (issue #21).
     store: MeasurementStore | None = None
+    #: The reading already appended to SQLite, so retrying its file write does
+    #: not store it twice (#82).
+    appended_snapshot: dict[str, Any] | None = None
 
     try:
         async with client as c:
@@ -466,16 +541,6 @@ async def _export_async(
                         data = await c.get_json_v2("/api/measurement", Measurement)
                     else:
                         data = await c.get_json("/api/v1/data", Measurement)
-                    if store:
-                        store.append(data.model_dump(), serial)
-                        prune_counter += 1
-                        if retain_days is not None and prune_counter % 60 == 0:
-                            deleted = store.retain(retain_days)
-                            if deleted:
-                                console.print(
-                                    f"Pruned {deleted} old rows (>{retain_days}d)",
-                                    style="green",
-                                )
                 except P1Error as e:
                     if metrics_server:
                         metrics_server.errors_total += 1
@@ -497,6 +562,30 @@ async def _export_async(
                     metrics_server.readings_total += 1
                     metrics_server.last_poll_timestamp = datetime.now().timestamp()
 
+                # --skip-unchanged is about the reading, so the database write
+                # is one of the outputs it governs: the same reading used to be
+                # stored on every poll (#61).
+                snapshot = data.model_dump()
+                # The snapshot advances only once this reading has been written;
+                # advancing it first would skip the retry of a failed write (#62).
+                unchanged = (
+                    tracker is not None
+                    and bool(tracker._previous)
+                    and not tracker.changed(snapshot)
+                )
+
+                if store and not unchanged and snapshot != appended_snapshot:
+                    store.append(snapshot, serial)
+                    appended_snapshot = snapshot
+                    prune_counter += 1
+                    if retain_days is not None and prune_counter % 60 == 0:
+                        deleted = store.retain(retain_days)
+                        if deleted:
+                            console.print(
+                                f"Pruned {deleted} old rows (>{retain_days}d)",
+                                style="green",
+                            )
+
                 if until and evaluate_until(data.model_dump(), until):
                     console.print(f"Condition met: {until}", style="green")
                     if dispatcher.configured:
@@ -517,11 +606,33 @@ async def _export_async(
                                     style="yellow",
                                 )
                         else:
-                            if file_handle:
-                                _check_rotation()
-                                _safe_write(_dumps_json(merged, indent=True) + "\n")
-                            if not file:
-                                _print_json(console, merged, indent=True)
+                            try:
+                                if file_handle:
+                                    _check_rotation()
+                                    _safe_write(
+                                        _dumps_json(merged, indent=True) + "\n"
+                                    )
+                                if not file:
+                                    _print_json(console, merged, indent=True)
+                            except WriteError as agg_err:
+                                # The aggregate stream fails the same way as the
+                                # record stream: retry in watch mode, stop when
+                                # this was a single run (#82).
+                                if metrics_server:
+                                    metrics_server.errors_total += 1
+                                console.print(
+                                    f"Export write error: {agg_err} "
+                                    f"(retrying in {backoff:.0f}s)",
+                                    style="red",
+                                )
+                                if watch is None:
+                                    raise
+                                with contextlib.suppress(TimeoutError):
+                                    await asyncio.wait_for(
+                                        shutdown_event.wait(), timeout=backoff
+                                    )
+                                backoff = min(backoff * 2, max_backoff)
+                                continue
                         if watch is None:
                             break
                         with contextlib.suppress(TimeoutError):
@@ -530,17 +641,17 @@ async def _export_async(
                             )
                         continue
 
-                if tracker is not None:
-                    is_first = not tracker._previous
-                    changed = tracker.changed(data.model_dump())
-                    if not is_first and not changed:
-                        tracker.update(data.model_dump())
-                        if watch is None:
-                            break
-                        with contextlib.suppress(TimeoutError):
-                            await asyncio.wait_for(shutdown_event.wait(), timeout=watch)
-                        continue
-                    tracker.update(data.model_dump())
+                if unchanged:
+                    if watch is None:
+                        break
+                    with contextlib.suppress(TimeoutError):
+                        await asyncio.wait_for(shutdown_event.wait(), timeout=watch)
+                    continue
+
+                def _written() -> None:
+                    """Remember this reading as the one the next poll compares to."""
+                    if tracker is not None:
+                        tracker.update(snapshot)
 
                 payload_dict = data.model_dump()
 
@@ -563,6 +674,7 @@ async def _export_async(
                             )
                         console.print(t)
                     if mqtt_client is None:
+                        _written()
                         if watch is None:
                             break
                         with contextlib.suppress(TimeoutError):
@@ -572,6 +684,7 @@ async def _export_async(
                 filtered = _filter_fields(data, fields)
                 if filtered is not None and not filtered:
                     # Every requested field was excluded/unknown — nothing to emit
+                    _written()
                     if watch is None:
                         break
                     with contextlib.suppress(TimeoutError):
@@ -617,8 +730,14 @@ async def _export_async(
 
                             buf = StringIO()
                             file_console = Console(file=buf, force_terminal=False)
-                            write_data(data, output_format, file_console)
+                            write_data(
+                                data,
+                                output_format,
+                                file_console,
+                                header=first_file_record,
+                            )
                             _safe_write(buf.getvalue())
+                            first_file_record = False
                         if not file:
                             write_data(data, output_format, console)
                 except P1Error as e:
@@ -635,6 +754,7 @@ async def _export_async(
                     backoff = min(backoff * 2, max_backoff)
                     continue
 
+                _written()
                 if watch is None:
                     break
                 with contextlib.suppress(TimeoutError):

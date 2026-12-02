@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from homewizard_cli.util import _iso_to_compact_timestamp
 
@@ -38,6 +38,10 @@ _V2_MAPPING = {
 
 _V2_DETECT_KEYS = frozenset({"power_w", "energy_import_kwh", "protocol_version", "tariff"})
 
+#: The largest number a meter can honestly report (a cumulative kWh counter runs
+#: into the millions). Anything past this is garbage, not a reading (#67).
+MAX_METER_MAGNITUDE = 1e12
+
 
 class ExternalDevice(BaseModel):
     """External sub-meter (gas, water, heat)."""
@@ -55,6 +59,20 @@ class Measurement(BaseModel):
     Uses v1 canonical field names so all format writers work without changes.
     A ``model_validator(mode="before")`` maps v2 field names automatically.
     """
+
+    #: A reading is a number a meter measured. ``inf``/``nan`` are not: they
+    #: reached the writers as a JSON null or an ``inf`` CSV cell (#67).
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def _reject_unsafe_number(cls, value: Any) -> Any:
+        """Refuse an integer too large to be a reading, before it becomes a float."""
+        if isinstance(value, bool) or not isinstance(value, int):
+            return value
+        if abs(value) > MAX_METER_MAGNITUDE:
+            raise ValueError(f"{value!r} is outside the range a meter can report")
+        return value
 
     # Connection & Metadata
     wifi_ssid: str = ""

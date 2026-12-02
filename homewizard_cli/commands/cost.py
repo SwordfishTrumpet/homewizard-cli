@@ -135,18 +135,20 @@ async def _cost_async(
             start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
             end = now
 
-        rows = store.query(
-            start=start,
-            end=end,
-            fields=[
+        rows = list(
+            store.query(
+                start=start,
+                end=end,
+                fields=[
                 "total_power_import_kwh",
                 "total_power_import_t1_kwh",
                 "total_power_import_t2_kwh",
                 "total_power_import_t3_kwh",
                 "total_power_import_t4_kwh",
                 "total_power_export_kwh",
-                "active_tariff",
-            ],
+                    "active_tariff",
+                ],
+            )
         )
         result = calc.calculate_history(rows)
         _write_cost(result, output_format, console, tariffs)

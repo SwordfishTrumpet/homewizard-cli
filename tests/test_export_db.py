@@ -70,7 +70,7 @@ def test_export_db_fetches_device_and_writes_rows():
                 ],
             )
             store = MeasurementStore(db_path)
-            rows = store.query()
+            rows = list(store.query())
             assert len(rows) > 0
             store.close()
     finally:
@@ -130,7 +130,7 @@ def test_export_db_retain_days_runs():
             )
 
             store = MeasurementStore(db_path)
-            rows = store.query()
+            rows = list(store.query())
             assert len(rows) > 0
             store.close()
     finally:
