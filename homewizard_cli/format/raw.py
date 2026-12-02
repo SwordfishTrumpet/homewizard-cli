@@ -48,8 +48,9 @@ def write_raw(data: Measurement, console: Console):
         lines.append(f"1-0:2.8.3({data.total_power_export_t3_kwh:06.3f}*kWh)")
     if data.total_power_export_t4_kwh is not None:
         lines.append(f"1-0:2.8.4({data.total_power_export_t4_kwh:06.3f}*kWh)")
-    tariff = "0001" if data.active_tariff == 1 else "0002"
-    lines.append(f"0-0:96.14.0({tariff})")
+    # 1, 2, 3 and 4 are four distinct tariffs; only 1 and 2 used to exist here,
+    # so T3 and T4 were transmitted as T2 (#78).
+    lines.append(f"0-0:96.14.0({data.active_tariff:04d})")
     if data.active_power_w >= 0:
         lines.append(f"1-0:1.7.0({data.active_power_w / 1000:06.3f}*kW)")
     else:
@@ -102,9 +103,12 @@ def write_raw(data: Measurement, console: Console):
         lines.append(f"0-0:96.7.21({data.any_power_fail_count:05d})")
     if data.long_power_fail_count is not None:
         lines.append(f"0-0:96.7.9({data.long_power_fail_count:05d})")
-    if data.total_gas_m3 is not None and data.gas_unique_id:
+    # The gas serial is optional metadata; the reading is not. Dropping the
+    # whole meter entry because the serial is absent hid a real reading (#79).
+    if data.total_gas_m3 is not None:
         lines.append("0-1:24.1.0(003)")
-        lines.append(f"0-1:96.1.0({data.gas_unique_id})")
+        if data.gas_unique_id:
+            lines.append(f"0-1:96.1.0({data.gas_unique_id})")
         gas_ts = f"{data.gas_timestamp}" if data.gas_timestamp else "0000000000"
         lines.append(f"0-1:24.2.1({gas_ts}W)({data.total_gas_m3:06.3f}*m3)")
     if data.active_power_average_w is not None:
