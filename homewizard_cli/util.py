@@ -78,6 +78,12 @@ def _iso_to_compact_timestamp(iso_str: str | None) -> int | None:
         return None
     if not (1 <= mo <= 12 and 1 <= d <= 31 and h <= 23 and mi <= 59 and s <= 59):
         return None
+    # The slices above accept a day the month does not have: 2026-02-30 became
+    # the meter time 260230120000 and every writer printed it as real (#80).
+    try:
+        datetime(int(iso_str[0:4]), mo, d, h, mi, s)
+    except ValueError:
+        return None
     return (
         y * 10_000_000_000
         + mo * 100_000_000
