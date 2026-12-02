@@ -399,7 +399,7 @@ async def _export_async(
 
     def _check_rotation():
         nonlocal file_handle, last_rotation_key
-        if rotate is None or file_handle is None:
+        if rotate is None or file_handle is None or file_path is None:
             return
         current_key = _period_key(datetime.now(), rotate)
         if current_key is None:
