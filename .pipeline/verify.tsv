@@ -54,3 +54,6 @@
 80	uv run python -m pytest tests/test_defects_2026_12.py::test_80_impossible_calendar_date_is_not_a_meter_timestamp -q	0	domain
 81	uv run python -m pytest tests/test_defects_2026_12.py::test_81_raw_reports_the_total_when_no_tariff_split_is_sent -q	0	domain
 82	uv run python -m pytest tests/test_defects_2026_12.py::test_82_a_failed_file_write_is_reported -q	0	correctness
+64	uv run python -m pytest tests/test_defects_2026_12.py::test_64_a_restart_does_not_add_a_second_header -q	0	correctness
+62	uv run python -m pytest tests/test_defects_2026_12.py::test_62_a_failed_write_keeps_the_reading_for_the_retry -q	0	data-integrity
+82	uv run python -m pytest tests/test_defects_2026_12.py::test_82_a_retried_file_write_does_not_store_the_row_twice -q	0	data-integrity
