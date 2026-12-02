@@ -19,6 +19,10 @@ from ..obis import lookup_obis
 
 app = typer.Typer()
 
+#: How many responses the proxy cache may hold. A caller with a valid token can
+#: ask for unlimited distinct paths, so the cache needs a ceiling (#60).
+PROXY_CACHE_MAX_ENTRIES = 64
+
 _HAS_FASTAPI = (
     importlib.util.find_spec("fastapi") is not None
     and importlib.util.find_spec("uvicorn") is not None
@@ -101,6 +105,18 @@ def _create_app(
     fastapi_app.state.shared_client = shared_client
     _cache: dict[str, tuple[float, Any]] = {}
 
+    def _cache_store(path: str, data: Any, now: float) -> None:
+        """Cache one response, evicting first.
+
+        Expiry is only knowable when something writes, so a caller could add one
+        entry per path and never trip it; the cache is bounded instead (#60).
+        """
+        for stale in [k for k, (ts, _) in _cache.items() if now - ts >= cache_seconds]:
+            _cache.pop(stale, None)
+        while len(_cache) >= PROXY_CACHE_MAX_ENTRIES:
+            _cache.pop(next(iter(_cache)), None)
+        _cache[path] = (now, data)
+
     async def _proxy(path: str):
         url = f"{protocol}://{client_host}/{path.lstrip('/')}"
         now = asyncio.get_event_loop().time()
@@ -109,12 +125,24 @@ def _create_app(
             ts, data = _cache[path]
             if now - ts < cache_seconds:
                 return data
+            _cache.pop(path, None)
 
         resp = await shared_client.get(url)
+        if resp.status_code >= 400:
+            # A meter failure is not a reading: report the failure, and never
+            # cache it as a success (issue #59).
+            return JSONResponse(
+                status_code=resp.status_code,
+                content={
+                    "detail": (
+                        f"the meter answered HTTP {resp.status_code} for /{path}"
+                    )
+                },
+            )
         data = resp.json()
 
         if cache_seconds > 0:
-            _cache[path] = (now, data)
+            _cache_store(path, data, now)
 
         return data
 
