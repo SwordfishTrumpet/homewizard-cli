@@ -16,9 +16,11 @@ RUN pip install --no-cache-dir .
 
 # Run as an unprivileged user: the tool only reads the meter over the network
 # and writes to stdout, so root buys nothing and hands a compromised process the
-# container's whole view (issue #68).
-RUN useradd --create-home --uid 10001 meter
-USER meter
+# container's whole view (issue #68). The uid and gid are explicit because a
+# name-only USER is refused by a runAsNonRoot admission policy.
+RUN groupadd --gid 10001 meter \
+    && useradd --create-home --uid 10001 --gid 10001 meter
+USER 10001:10001
 
 ENTRYPOINT ["homewizard-cli"]
 CMD ["--help"]

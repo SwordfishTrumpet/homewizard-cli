@@ -192,6 +192,16 @@ pip install dist/homewizard_cli-0.4.0-py3-none-any.whl
 
 Chapter 35 covers the development setup, and `RELEASING.md` covers what a tag produces.
 
+There is a `Dockerfile` in the repository that builds the same tool from the checkout:
+
+```bash
+docker build -t homewizard-cli .
+docker run --rm homewizard-cli data --host 192.168.1.100
+```
+
+The image runs as uid 10001, not root, so a host directory you mount for `--db` or `--pid-file`
+must be writable by that id (`--user $(id -u):$(id -g)` overrides it).
+
 ## 6. Find your meter
 
 You need its address once. `discover` finds it and can remember it:

@@ -131,8 +131,9 @@ def test_dockerfile_runs_as_a_non_root_user():
     import re
 
     text = (ROOT / "Dockerfile").read_text()
-    user = re.search(r"^USER\s+(?!root\b)(\S+)\s*$", text, re.MULTILINE)
-    assert user, "the image must drop the runtime user"
+    user = re.search(r"^USER\s+(?!root\b)([0-9]+(?::[0-9]+)?)\s*$", text, re.MULTILINE)
+    assert user, "the image must switch to an explicit non-root uid"
+    assert int(user.group(1).split(":")[0]) > 0
     entry = re.search(r"^ENTRYPOINT\b", text, re.MULTILINE)
     assert entry and user.start() < entry.start(), "USER must precede ENTRYPOINT"
 
