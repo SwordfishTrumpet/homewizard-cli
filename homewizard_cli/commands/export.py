@@ -489,11 +489,13 @@ async def _export_async(
     mqtt_client = None
     if format == "mqtt":
         if broker is None or topic is None:
+            # Exit non-zero: a script that exported nothing must not read as a
+            # successful export (issue #77).
             console.print(
                 "--broker and --topic required for mqtt format",
                 style="red",
             )
-            return
+            raise typer.Exit(code=2)
         from ..format.mqtt import PersistentMqttClient
 
         mqtt_client = PersistentMqttClient(broker=broker, topic=topic, qos=qos or 0)
