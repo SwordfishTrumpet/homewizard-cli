@@ -11,6 +11,10 @@ from zeroconf import ServiceBrowser, ServiceListener, Zeroconf
 
 from .errors import DeviceNotFoundError
 
+#: How many devices discover probes at once. High enough that a home network is
+#: instant, low enough not to flood it with 254 parallel connections.
+PROBE_CONCURRENCY = 10
+
 CACHE_DIR = Path.home() / ".config" / "homewizard-cli"
 CACHE_FILE = CACHE_DIR / "host"
 CACHE_TTL = timedelta(hours=24)
@@ -136,29 +140,40 @@ async def _probe_host_info(
 
 
 async def discover_all_hosts(timeout: float = 3.0) -> list[dict]:
-    """Discover all HomeWizard devices (v1 + v2) and return their info."""
+    """Discover all HomeWizard devices (v1 + v2) and return their info.
+
+    The per-device probes run concurrently, a few at a time: one at a time made
+    a 100-device network take four seconds and left no overall bound (§#73).
+    """
     entries = await discover_all_mdns(timeout=timeout)
     entries += await discover_all_mdns_v2(timeout=timeout)
-    seen = set()
-    results = []
+    hosts: list[str] = []
+    seen: set[str] = set()
     for entry in entries:
         ip = entry["ip"]
         if ip in seen:
             continue
         seen.add(ip)
-        info = await _probe_host_info(ip, timeout=timeout)
+        hosts.append(ip)
+
+    semaphore = asyncio.Semaphore(PROBE_CONCURRENCY)
+
+    async def _describe(ip: str) -> dict | None:
+        async with semaphore:
+            info = await _probe_host_info(ip, timeout=timeout)
+            if not info:
+                info = await _probe_host_info(ip, timeout=timeout, use_https=True)
         if not info:
-            info = await _probe_host_info(ip, timeout=timeout, use_https=True)
-        if info:
-            results.append(
-                {
-                    "host": ip,
-                    "product_type": info.get("product_type", "Unknown"),
-                    "serial": info.get("serial", ""),
-                    "product_name": info.get("product_name", "Unknown"),
-                }
-            )
-    return results
+            return None
+        return {
+            "host": ip,
+            "product_type": info.get("product_type", "Unknown"),
+            "serial": info.get("serial", ""),
+            "product_name": info.get("product_name", "Unknown"),
+        }
+
+    described = await asyncio.gather(*(_describe(ip) for ip in hosts))
+    return [device for device in described if device is not None]
 
 
 async def _probe_host(host: str, timeout: float = 1.0) -> bool:
