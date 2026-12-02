@@ -57,3 +57,7 @@
 64	uv run python -m pytest tests/test_defects_2026_12.py::test_64_a_restart_does_not_add_a_second_header -q	0	correctness
 62	uv run python -m pytest tests/test_defects_2026_12.py::test_62_a_failed_write_keeps_the_reading_for_the_retry -q	0	data-integrity
 82	uv run python -m pytest tests/test_defects_2026_12.py::test_82_a_retried_file_write_does_not_store_the_row_twice -q	0	data-integrity
+68	uv run python -m pytest tests/test_tooling.py::test_dockerfile_runs_as_a_non_root_user -q	0	security
+69	uv run python -m pytest tests/test_tooling.py::test_docs_do_not_promise_a_package_index -q	0	build
+70	uv run python -m pytest tests/test_tooling.py::test_dockerfile_pins_the_base_image_by_digest -q	0	supply-chain
+71	uv run python -m pytest tests/test_tooling.py::test_documented_setup_installs_the_dev_extra -q	0	build

@@ -1,4 +1,7 @@
-FROM python:3.12-slim
+# Pinned by digest: a mutable tag can change under an unchanged build, so the
+# image would silently ship a different interpreter, base OS or C library than
+# the one that was reviewed (issue #70). The Docker Dependabot entry updates it.
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 LABEL org.opencontainers.image.source="https://github.com/SwordfishTrumpet/homewizard-cli"
 LABEL org.opencontainers.image.description="Command-line tool for the HomeWizard P1 Meter"
@@ -10,6 +13,14 @@ WORKDIR /app
 COPY pyproject.toml README.md ./
 COPY homewizard_cli ./homewizard_cli
 RUN pip install --no-cache-dir .
+
+# Run as an unprivileged user: the tool only reads the meter over the network
+# and writes to stdout, so root buys nothing and hands a compromised process the
+# container's whole view (issue #68). The uid and gid are explicit because a
+# name-only USER is refused by a runAsNonRoot admission policy.
+RUN groupadd --gid 10001 meter \
+    && useradd --create-home --uid 10001 --gid 10001 meter
+USER 10001:10001
 
 ENTRYPOINT ["homewizard-cli"]
 CMD ["--help"]

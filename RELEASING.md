@@ -22,42 +22,35 @@ A test in `tests/test_commands.py` (`test_version_matches_pyproject`) enforces t
 4. Create a tag: `git tag vX.Y.Z`
 5. Push: `git push origin main --tags`
 
-## Automated Publishing
+## What a tag produces
 
-Pushing a tag matching `v*` triggers the `Release` workflow (`.github/workflows/release.yml`), which:
+Pushing a tag matching `v*` triggers the `Release` workflow (`.github/workflows/release.yml`),
+which:
 
-1. Builds the Python package (sdist + wheel)
+1. Builds the Python package (sdist + wheel) and inspects it
 2. Verifies a CHANGELOG entry exists for the version (warning if missing)
-3. Publishes to PyPI via Trusted Publishing (OIDC)
 
-## Manual Publishing
+It stops there. **This project does not publish to any package index** (issue #14), so a tag
+creates no PyPI release, no container image and no GitHub release page. The release is the tag
+plus the notes in `CHANGELOG.md`.
 
-If automated publishing is unavailable:
+## Installing a release
+
+Install the tag from the repository:
 
 ```bash
-# Install build tools
-pip install build twine
-
-# Build
-python -m build
-
-# Check
-twine check dist/*
-
-# Upload to Test PyPI
-twine upload --repository testpypi dist/*
-
-# Upload to PyPI
-twine upload dist/*
+pip install "git+https://github.com/SwordfishTrumpet/homewizard-cli@vX.Y.Z"
 ```
 
-Use `__token__` as username and a PyPI API token as password when prompted.
+Or build the artifacts from a checkout and install the wheel:
 
-## Trusted Publishing Setup (One-Time)
+```bash
+uv build
+pip install dist/homewizard_cli-X.Y.Z-py3-none-any.whl
+```
 
-1. Go to https://pypi.org/manage/project/homewizard-cli/settings/publishing/
-2. Add a "Trusted Publisher":
-   - Owner: `SwordfishTrumpet`
-   - Repository: `homewizard-cli`
-   - Workflow: `release.yml`
-3. After this, every `git push --tags` auto-publishes to PyPI
+## Withdrawing a release
+
+Delete the tag on origin first, then locally, and ship the next patch version with a CHANGELOG
+entry naming the withdrawal. Never re-tag a withdrawn version. The step-by-step procedure is in
+`README.md`, chapter 35.
