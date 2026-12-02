@@ -162,8 +162,11 @@ Python 3.11.9
 
 ## 5. Install
 
+This project is not published to a package index. You install a tag or a checkout of the
+repository (issue #14):
+
 ```bash
-pip install homewizard-cli
+pip install "git+https://github.com/SwordfishTrumpet/homewizard-cli@v0.4.0"
 ```
 
 ```bash
@@ -177,17 +180,17 @@ homewizard-cli v0.4.0 (Python 3.11.9, Linux x86_64)
 Optional extras, only for the features that need them:
 
 ```bash
-pip install "homewizard-cli[ws]"     # data --ws (WebSocket push)
-pip install "homewizard-cli[dev]"    # every optional dependency, plus the test tools
+pip install "homewizard-cli[ws] @ git+https://github.com/SwordfishTrumpet/homewizard-cli@v0.4.0"
 ```
 
-From a checkout, when you want the source rather than a release:
+From a checkout you can build the artifacts yourself and install the wheel:
 
 ```bash
-pip install git+https://github.com/SwordfishTrumpet/homewizard-cli
+uv build
+pip install dist/homewizard_cli-0.4.0-py3-none-any.whl
 ```
 
-The repository also documents how to build and run it from a clone in chapter 35.
+Chapter 35 covers the development setup, and `RELEASING.md` covers what a tag produces.
 
 ## 6. Find your meter
 
@@ -971,7 +974,7 @@ What it does when things go wrong:
 ## 19. Serve a REST proxy
 
 `serve` puts a FastAPI app in front of the meter, for a dashboard or a script that cannot hold a
-token itself. It needs `fastapi` and `uvicorn` (`pip install "homewizard-cli[dev]"`).
+token itself. It needs `fastapi` and `uvicorn`, which the `dev` extra carries.
 
 ```bash
 homewizard-cli serve
@@ -1390,7 +1393,7 @@ Instead of asking the meter every N seconds, you can let it push. `data --ws` su
 `wss://<host>/api/ws`, which only exists on API v2.
 
 ```bash
-pip install "homewizard-cli[ws]"
+pip install "homewizard-cli[ws] @ git+https://github.com/SwordfishTrumpet/homewizard-cli@v0.4.0"
 homewizard-cli data --ws                 # one message, then exit
 homewizard-cli data --ws --watch 10      # idle timeout: close after 10 seconds of silence
 homewizard-cli data --ws --until "active_power_w > 5000"
@@ -1464,9 +1467,9 @@ What is deliberately unfinished, so you know what you are relying on:
 - **`--watch` needs an interval.** Only `dashboard` has a default.
 - **`mqtt` is an `export` format.** Other commands refuse it and point here.
 - **The package ships no CA.** See chapter 32.
-- **Releases are tags, not packages.** There is no PyPI, AUR or Homebrew feed published by the
-  workflow; the release is the tag, the notes and the GitHub release page. Chapter 35 covers how
-  to withdraw one.
+- **Releases are tags, not packages.** No index, AUR or Homebrew feed is published, and the
+  release workflow attaches nothing to GitHub either: the release is the tag plus the notes in
+  `CHANGELOG.md`. Chapter 35 covers how to withdraw one.
 
 Bugs and gaps are tracked as GitHub issues, with the reproduction attached.
 
@@ -1475,8 +1478,11 @@ Bugs and gaps are tracked as GitHub issues, with the reproduction attached.
 ```bash
 git clone https://github.com/SwordfishTrumpet/homewizard-cli
 cd homewizard-cli
-uv sync
+uv sync --extra dev
 ```
+
+The `dev` extra is what the checks below need: pytest, ruff, mypy and the rest live there, so a
+bare `uv sync` leaves every command below without its tool.
 
 The checks, in the order they are worth running:
 
@@ -1530,7 +1536,7 @@ not publish to PyPI.
 ### Withdrawing a release
 
 A release you have to take back is a tag you delete and a version you replace. The forward path
-is `tag → build → verify → release page`; the reverse is:
+is `tag → build → verify → changelog note`; the reverse is:
 
 1. **Delete the tag on origin first**, so nobody fetches a build you no longer stand behind, then
    locally:

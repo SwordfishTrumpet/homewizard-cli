@@ -122,3 +122,61 @@ def test_readme_documents_withdrawing_a_release():
 def test_readme_no_longer_calls_the_pypi_step_a_leftover():
     readme = (ROOT / "README.md").read_text()
     assert "PyPI step is a known leftover" not in readme
+
+
+# ── #68, #70: the container image ─────────────────────────────
+
+
+def test_dockerfile_runs_as_a_non_root_user():
+    import re
+
+    text = (ROOT / "Dockerfile").read_text()
+    user = re.search(r"^USER\s+(?!root\b)(\S+)\s*$", text, re.MULTILINE)
+    assert user, "the image must drop the runtime user"
+    entry = re.search(r"^ENTRYPOINT\b", text, re.MULTILINE)
+    assert entry and user.start() < entry.start(), "USER must precede ENTRYPOINT"
+
+
+def test_dockerfile_pins_the_base_image_by_digest():
+    import re
+
+    text = (ROOT / "Dockerfile").read_text()
+    froms = re.findall(r"^FROM\s+(\S+)", text, re.MULTILINE)
+    assert froms, "the Dockerfile has no FROM"
+    for image in froms:
+        assert "@sha256:" in image, f"{image} floats on a mutable tag"
+
+
+# ── #69: the docs and the release workflow agree ──────────────
+
+
+def test_docs_do_not_promise_a_package_index():
+    readme = (ROOT / "README.md").read_text()
+    releasing = (ROOT / "RELEASING.md").read_text()
+    workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text()
+
+    publishes = "pypi-publish" in workflow or "twine upload" in workflow
+    if publishes:
+        return
+
+    offenders = [
+        line
+        for line in readme.splitlines()
+        if "pip install" in line and "homewizard-cli" in line and "git+" not in line
+    ]
+    assert offenders == [], f"README installs from an index: {offenders[:2]}"
+    assert "twine upload" not in releasing
+    assert "publishes to PyPI" not in releasing.lower() or "does not publish" in (
+        releasing.lower()
+    )
+
+
+# ── #71: the documented setup installs the tools the checks need
+
+
+def test_documented_setup_installs_the_dev_extra():
+    readme = (ROOT / "README.md").read_text()
+    assert "uv sync --extra dev" in readme
+    pyproject = (ROOT / "pyproject.toml").read_text()
+    assert "[project.optional-dependencies]" in pyproject
+    assert "ruff" in pyproject
