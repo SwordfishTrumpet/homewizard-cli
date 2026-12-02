@@ -37,6 +37,14 @@ def _install_signal_handlers(shutdown_event: asyncio.Event):
 
 
 def _pid_is_alive(pid: int) -> bool:
+    """True when *pid* is a running process.
+
+    Signal 0 to 0 or -1 addresses the caller's own process group or every
+    process and always succeeds, so a pid file holding a placeholder ``0``
+    blocked every start (#58).
+    """
+    if pid <= 0:
+        return False
     try:
         os.kill(pid, 0)
         return True
