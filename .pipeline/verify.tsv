@@ -61,3 +61,4 @@
 69	uv run python -m pytest tests/test_tooling.py::test_docs_do_not_promise_a_package_index -q	0	build
 70	uv run python -m pytest tests/test_tooling.py::test_dockerfile_pins_the_base_image_by_digest -q	0	supply-chain
 71	uv run python -m pytest tests/test_tooling.py::test_documented_setup_installs_the_dev_extra -q	0	build
+83	uv run python -m pytest tests/test_defects_2026_12.py::test_83_recovery_names_the_field_it_cannot_repair -q	0	observability

@@ -672,3 +672,16 @@ def test_82_a_retried_file_write_does_not_store_the_row_twice(tmp_path):
         assert len(list(store.query())) == 1
     finally:
         store.close()
+
+
+# ── #83: the recovery reports the failure it could not repair ──
+
+
+def test_83_recovery_names_the_field_it_cannot_repair():
+    from homewizard_cli.client import parse_response
+    from homewizard_cli.errors import ParseError
+
+    body = '{"total_power_import_kwh": 1e400, "meter_model": {"a": 1}}'
+    with pytest.raises(ParseError) as raised:
+        parse_response(body, Measurement, "GET /api/v1/data")
+    assert "meter_model" in str(raised.value)
