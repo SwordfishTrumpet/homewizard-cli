@@ -156,16 +156,27 @@ def _format_value(v: object) -> str:
     return str(v)
 
 
+#: A spreadsheet runs a cell as a formula when it starts with one of these.
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
 def _machine_value(v: object) -> str:
     """Format a value for CSV/TSV, where a consumer parses the field back.
 
     Numbers stay numbers (``10201.212``, never ``10,201.212``) and an absent
     value is an empty field, so ``float()`` and spreadsheets see the row as
     data instead of display text (#37).
+
+    A text field the meter supplied is quoted with a leading apostrophe when it
+    would otherwise open as a formula: a serial or SSID of ``=HYPERLINK(...)``
+    is data, and opening the export must not run it (issue #76).
     """
     if v is None:
         return ""
-    return str(v)
+    text = str(v)
+    if isinstance(v, str) and text.startswith(_FORMULA_PREFIXES):
+        return "'" + text
+    return text
 
 
 @app.callback(invoke_without_command=True)
