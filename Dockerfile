@@ -1,7 +1,7 @@
 # Pinned by digest: a mutable tag can change under an unchanged build, so the
 # image would silently ship a different interpreter, base OS or C library than
 # the one that was reviewed (issue #70). The Docker Dependabot entry updates it.
-FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 
 LABEL org.opencontainers.image.source="https://github.com/SwordfishTrumpet/homewizard-cli"
 LABEL org.opencontainers.image.description="Command-line tool for the HomeWizard P1 Meter"
